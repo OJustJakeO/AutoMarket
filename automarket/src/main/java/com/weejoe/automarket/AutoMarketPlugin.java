@@ -129,9 +129,9 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
             if (!sender.hasPermission("automarket.admin")) { sender.sendMessage(ChatColor.RED + "No permission."); return true; }
             market.clear(); saveMarket(); sender.sendMessage(ChatColor.GREEN + "Market prices reset."); return true;
         }
-        if (args.length > 0 && args[0].equalsIgnoreCase("reload")) {
+        if (args.length > 0 && (args[0].equalsIgnoreCase("reload") || args[0].equalsIgnoreCase("reloadconfig"))) {
             if (!sender.hasPermission("automarket.admin")) { sender.sendMessage(ChatColor.RED + "No permission."); return true; }
-            reloadConfig(); loadMarket(); if (phoenixMarket != null) phoenixMarket.refresh(); sender.sendMessage(ChatColor.GREEN + "AutoMarket data reloaded."); return true;
+            reloadConfig(); loadMarket(); loadChest(); if (phoenixMarket != null) phoenixMarket.refresh(); if (marketChest != null) recreateHologram(); sender.sendMessage(ChatColor.GREEN + "AutoMarket config and market data reloaded."); return true;
         }
         if (!(sender instanceof Player p)) { sender.sendMessage("Players only."); return true; }
         openSellMenu(p); return true;
@@ -319,7 +319,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
         if (changed) saveMarket();
     }
 
-    private void loadMarket() { if (!getDataFolder().exists()) getDataFolder().mkdirs(); for (String key : getConfig().getKeys(false)) { Material m = Material.matchMaterial(key); if (m != null) market.put(m, Math.max(MIN_MULTIPLIER, Math.min(MAX_MULTIPLIER, getConfig().getDouble(key, 1.0)))); } }
+    private void loadMarket() { market.clear(); if (!getDataFolder().exists()) getDataFolder().mkdirs(); for (String key : getConfig().getKeys(false)) { Material m = Material.matchMaterial(key); if (m != null) market.put(m, Math.max(MIN_MULTIPLIER, Math.min(MAX_MULTIPLIER, getConfig().getDouble(key, 1.0)))); } }
     private void saveMarket() { var c = getConfig(); for (String key : new ArrayList<>(c.getKeys(false))) { if (Material.matchMaterial(key) != null) c.set(key, null); } market.forEach((m,v) -> c.set(m.name(), v)); saveConfig(); }
     private void loadChest() { String w = getConfig().getString("market-chest.world"); if (w == null) return; World world = Bukkit.getWorld(w); if (world == null) return; marketChest = new Location(world, getConfig().getInt("market-chest.x"), getConfig().getInt("market-chest.y"), getConfig().getInt("market-chest.z")); }
     private void saveChest() { if (marketChest == null) { getConfig().set("market-chest", null); } else { getConfig().set("market-chest.world", marketChest.getWorld().getName()); getConfig().set("market-chest.x", marketChest.getBlockX()); getConfig().set("market-chest.y", marketChest.getBlockY()); getConfig().set("market-chest.z", marketChest.getBlockZ()); } saveConfig(); }
