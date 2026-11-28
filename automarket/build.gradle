@@ -1,0 +1,22 @@
+plugins { id 'java' }
+
+group = 'com.weejoe'
+version = '0.2.0'
+
+repositories {
+    mavenCentral()
+    maven { url = 'https://repo.papermc.io/repository/maven-public/' }
+    maven { url = 'https://jitpack.io' }
+}
+
+dependencies {
+    // Paper 26.3 API line. GitHub Actions builds with Java 25.
+    compileOnly 'io.papermc.paper:paper-api:26.3.build.+'
+    compileOnly 'com.github.MilkBowl:VaultAPI:1.7'
+}
+
+java {
+    toolchain { languageVersion = JavaLanguageVersion.of(25) }
+}
+
+jar { archiveFileName = 'AutoMarket-0.2.0.jar' }

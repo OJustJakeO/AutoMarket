@@ -1,0 +1,18 @@
+name: AutoMarket
+version: 0.2.0
+author: WeeJoe
+main: com.weejoe.automarket.AutoMarketPlugin
+api-version: '26.3'
+softdepend: [Vault, Essentials, EssentialsX]
+commands:
+  automarket:
+    description: Opens AutoMarket or runs an admin market command
+    usage: /automarket [givechest|price <material>|market|reload|reset]
+    permission: automarket.use
+permissions:
+  automarket.use:
+    description: Use the AutoMarket selling menu
+    default: true
+  automarket.admin:
+    description: Manage the AutoMarket spawn chest and market
+    default: op

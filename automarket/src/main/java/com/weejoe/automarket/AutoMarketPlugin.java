@@ -1,0 +1,265 @@
+package com.weejoe.automarket;
+
+import net.milkbowl.vault.economy.Economy;
+import org.bukkit.Bukkit;
+import org.bukkit.ChatColor;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockState;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandSender;
+import org.bukkit.entity.ArmorStand;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryCloseEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.plugin.RegisteredServiceProvider;
+import org.bukkit.plugin.java.JavaPlugin;
+
+import java.util.*;
+
+public final class AutoMarketPlugin extends JavaPlugin implements Listener {
+    private static final int SELL_SLOT = 49, CANCEL_SLOT = 53;
+    private static final int MARKET_MIN_SLOTS = 45;
+    private static final double MIN_MULTIPLIER = 0.10, MAX_MULTIPLIER = 2.50;
+    private static final long RECOVERY_INTERVAL_TICKS = 20L * 60L * 5L;
+    private static final double RECOVERY_STEP = 0.015;
+    private Economy economy;
+    private NamespacedKey controlKey, chestKey;
+    private final Map<UUID, Inventory> sessions = new HashMap<>();
+    private final Set<UUID> processing = new HashSet<>();
+    private final Map<Material, Double> market = new EnumMap<>(Material.class);
+    private Location marketChest;
+    private final List<UUID> hologramIds = new ArrayList<>();
+
+    @Override public void onEnable() {
+        controlKey = new NamespacedKey(this, "control");
+        chestKey = new NamespacedKey(this, "market_chest");
+        if (!setupEconomy()) {
+            getLogger().severe("Vault economy provider not found. AutoMarket disabled.");
+            Bukkit.getPluginManager().disablePlugin(this); return;
+        }
+        loadMarket(); loadChest();
+        Bukkit.getPluginManager().registerEvents(this, this);
+        if (marketChest != null) recreateHologram();
+        Bukkit.getScheduler().runTaskTimer(this, this::recoverPrices, RECOVERY_INTERVAL_TICKS, RECOVERY_INTERVAL_TICKS);
+        getLogger().info("AutoMarket enabled. /automarket; admin: /automarket givechest");
+    }
+
+    @Override public void onDisable() {
+        for (Map.Entry<UUID, Inventory> e : new HashMap<>(sessions).entrySet()) {
+            Player p = Bukkit.getPlayer(e.getKey()); if (p != null) returnContents(p, e.getValue());
+        }
+        sessions.clear(); saveMarket(); saveChest(); removeHologram();
+    }
+
+    private boolean setupEconomy() {
+        if (Bukkit.getPluginManager().getPlugin("Vault") == null) return false;
+        RegisteredServiceProvider<Economy> rsp = Bukkit.getServicesManager().getRegistration(Economy.class);
+        if (rsp == null) return false; economy = rsp.getProvider(); return economy != null;
+    }
+
+    @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (args.length > 0 && args[0].equalsIgnoreCase("givechest")) {
+            if (!sender.hasPermission("automarket.admin")) { sender.sendMessage(ChatColor.RED + "No permission."); return true; }
+            if (!(sender instanceof Player p)) { sender.sendMessage("Run this command in-game."); return true; }
+            ItemStack chest = new ItemStack(Material.CHEST);
+            ItemMeta meta = chest.getItemMeta(); meta.setDisplayName(ChatColor.GREEN + "Spawn Sell Chest");
+            meta.setLore(List.of(ChatColor.GRAY + "Place at spawn to create the AutoMarket", ChatColor.GRAY + "selling chest and floating label."));
+            meta.getPersistentDataContainer().set(chestKey, PersistentDataType.BYTE, (byte) 1); chest.setItemMeta(meta);
+            giveOrDrop(p, chest); p.sendMessage(ChatColor.GREEN + "AutoMarket selling chest given."); return true;
+        }
+        if (args.length > 0 && args[0].equalsIgnoreCase("price")) {
+            if (args.length < 2) { sender.sendMessage("Usage: /automarket price <material>"); return true; }
+            Material m = Material.matchMaterial(args[1]); if (m == null) { sender.sendMessage(ChatColor.RED + "Unknown material."); return true; }
+            sender.sendMessage(ChatColor.GREEN + m.name() + " currently sells for " + economy.format(price(m)) + " each."); return true;
+        }
+        if (args.length > 0 && args[0].equalsIgnoreCase("market")) {
+            sender.sendMessage(ChatColor.GREEN + "AutoMarket prices recover gradually and respond to global sales.");
+            market.entrySet().stream().sorted(Map.Entry.comparingByValue()).limit(10).forEach(e -> sender.sendMessage(ChatColor.GRAY + e.getKey().name() + ": " + economy.format(price(e.getKey())))); return true;
+        }
+        if (args.length > 0 && args[0].equalsIgnoreCase("reset")) {
+            if (!sender.hasPermission("automarket.admin")) { sender.sendMessage(ChatColor.RED + "No permission."); return true; }
+            market.clear(); saveMarket(); sender.sendMessage(ChatColor.GREEN + "Market prices reset."); return true;
+        }
+        if (args.length > 0 && args[0].equalsIgnoreCase("reload")) {
+            if (!sender.hasPermission("automarket.admin")) { sender.sendMessage(ChatColor.RED + "No permission."); return true; }
+            reloadConfig(); loadMarket(); sender.sendMessage(ChatColor.GREEN + "AutoMarket data reloaded."); return true;
+        }
+        if (!(sender instanceof Player p)) { sender.sendMessage("Players only."); return true; }
+        openSellMenu(p); return true;
+    }
+
+    private void openSellMenu(Player player) {
+        Inventory inv = Bukkit.createInventory(player, 54, ChatColor.DARK_GREEN + "Spawn Sell - AutoMarket");
+        inv.setItem(SELL_SLOT, button(Material.LIME_STAINED_GLASS_PANE, ChatColor.GREEN + "Sell items", "sell"));
+        inv.setItem(CANCEL_SLOT, button(Material.RED_STAINED_GLASS_PANE, ChatColor.RED + "Cancel / return items", "cancel"));
+        sessions.put(player.getUniqueId(), inv); player.openInventory(inv); refreshSellButton(inv);
+    }
+
+    private ItemStack button(Material material, String name, String action) {
+        ItemStack item = new ItemStack(material); ItemMeta meta = item.getItemMeta();
+        meta.setDisplayName(name); meta.getPersistentDataContainer().set(controlKey, PersistentDataType.STRING, action);
+        item.setItemMeta(meta); return item;
+    }
+
+    private void refreshSellButton(Inventory inv) {
+        double total = 0;
+        for (int i = 0; i < MARKET_MIN_SLOTS; i++) { ItemStack it = inv.getItem(i); if (it != null && !it.getType().isAir() && sellable(it)) total += price(it.getType()) * it.getAmount(); }
+        ItemStack b = button(Material.LIME_STAINED_GLASS_PANE, ChatColor.GREEN + "Sell for " + economy.format(total), "sell");
+        ItemMeta meta = b.getItemMeta(); meta.setLore(List.of(ChatColor.GRAY + "Global dynamic prices", ChatColor.GRAY + "Large sales lower demand price")); b.setItemMeta(meta); inv.setItem(SELL_SLOT, b);
+    }
+
+    @EventHandler public void onClick(InventoryClickEvent e) {
+        Inventory top = e.getView().getTopInventory(); if (!sessions.containsValue(top)) return;
+        if (e.getClickedInventory() == top) {
+            int slot = e.getRawSlot();
+            if (slot >= 45 || e.getClick().isKeyboardClick() || e.getClick().isCreativeAction()) { e.setCancelled(true); }
+            if (slot == SELL_SLOT || slot == CANCEL_SLOT) {
+                e.setCancelled(true); ItemStack clicked = e.getCurrentItem(); if (clicked == null || !clicked.hasItemMeta()) return;
+                String action = clicked.getItemMeta().getPersistentDataContainer().get(controlKey, PersistentDataType.STRING);
+                if (e.getWhoClicked() instanceof Player p) {
+                    if ("sell".equals(action)) sell(p, top);
+                    if ("cancel".equals(action)) { returnContents(p, top); sessions.remove(p.getUniqueId()); p.closeInventory(); p.sendMessage(ChatColor.YELLOW + "Sale cancelled; items returned."); }
+                }
+            }
+        } else if (e.isShiftClick()) e.setCancelled(true);
+        Bukkit.getScheduler().runTask(this, () -> { if (sessions.containsValue(top)) refreshSellButton(top); });
+    }
+
+    @EventHandler public void onDrag(InventoryDragEvent e) {
+        Inventory top = e.getView().getTopInventory(); if (!sessions.containsValue(top)) return;
+        for (int raw : e.getRawSlots()) if (raw >= 45) { e.setCancelled(true); return; }
+    }
+
+    private boolean sellable(ItemStack item) {
+        Material m = item.getType(); if (basePrice(m) <= 0) return false;
+        // Prevent container-content duplication and custom metadata price exploits.
+        if (m == Material.SHULKER_BOX || m.name().endsWith("SHULKER_BOX") || m == Material.BUNDLE) return false;
+        if (item.hasItemMeta()) {
+            ItemMeta meta = item.getItemMeta();
+            if (meta.hasDisplayName() || meta.hasLore() || meta.hasEnchants() || meta.getPersistentDataContainer().getKeys().size() > 0) return false;
+        }
+        return true;
+    }
+
+    private void sell(Player p, Inventory inv) {
+        UUID id = p.getUniqueId(); if (!processing.add(id)) return;
+        try {
+            Map<Material, Integer> quantities = new EnumMap<>(Material.class);
+            List<ItemStack> unsold = new ArrayList<>(); double payout = 0;
+            // Compute every price before applying any market change: preview and sale use one snapshot.
+            for (int slot = 0; slot < MARKET_MIN_SLOTS; slot++) {
+                ItemStack item = inv.getItem(slot); if (item == null || item.getType().isAir()) continue;
+                if (!sellable(item)) { unsold.add(item.clone()); continue; }
+                payout += price(item.getType()) * item.getAmount(); quantities.merge(item.getType(), item.getAmount(), Integer::sum);
+            }
+            if (payout <= 0) { p.sendMessage(ChatColor.YELLOW + "Nothing sellable in the chest menu."); return; }
+            var response = economy.depositPlayer(p, payout);
+            if (response == null || !response.transactionSuccess()) { p.sendMessage(ChatColor.RED + "Payment failed; your items have been kept."); return; }
+            for (int slot = 0; slot < MARKET_MIN_SLOTS; slot++) inv.setItem(slot, null);
+            unsold.forEach(it -> giveOrDrop(p, it));
+            quantities.forEach(this::applySupplyPressure); saveMarket(); refreshSellButton(inv);
+            p.sendMessage(ChatColor.GREEN + "Sold items for " + economy.format(payout) + ChatColor.GRAY + ". Unsellable items returned.");
+        } finally { processing.remove(id); }
+    }
+
+    private void returnContents(Player p, Inventory inv) {
+        for (int slot = 0; slot < MARKET_MIN_SLOTS; slot++) { ItemStack it = inv.getItem(slot); if (it != null && !it.getType().isAir()) giveOrDrop(p, it.clone()); inv.setItem(slot, null); }
+    }
+    private void giveOrDrop(Player p, ItemStack it) { Map<Integer, ItemStack> left = p.getInventory().addItem(it); left.values().forEach(x -> p.getWorld().dropItemNaturally(p.getLocation(), x)); }
+    @EventHandler public void onClose(InventoryCloseEvent e) {
+        Inventory inv = e.getInventory(); if (!(e.getPlayer() instanceof Player p) || !sessions.containsValue(inv)) return;
+        sessions.remove(p.getUniqueId()); returnContents(p, inv);
+    }
+
+    @EventHandler public void onPlace(BlockPlaceEvent e) {
+        ItemStack hand = e.getItemInHand(); if (!hand.hasItemMeta() || !hand.getItemMeta().getPersistentDataContainer().has(chestKey, PersistentDataType.BYTE)) return;
+        if (!e.getPlayer().hasPermission("automarket.admin")) { e.setCancelled(true); e.getPlayer().sendMessage(ChatColor.RED + "Only an AutoMarket admin can place this chest."); return; }
+        if (marketChest != null) { e.setCancelled(true); e.getPlayer().sendMessage(ChatColor.RED + "There is already an AutoMarket selling chest. Break it first."); return; }
+        if (e.getBlockPlaced().getType() != Material.CHEST) { e.setCancelled(true); return; }
+        marketChest = e.getBlockPlaced().getLocation(); saveChest(); Bukkit.getScheduler().runTask(this, this::recreateHologram);
+        e.getPlayer().sendMessage(ChatColor.GREEN + "Spawn Sell chest placed. Hologram created.");
+    }
+
+    @EventHandler public void onInteract(PlayerInteractEvent e) {
+        if (e.getHand() != EquipmentSlot.HAND || e.getClickedBlock() == null || marketChest == null) return;
+        if (e.getClickedBlock().getLocation().equals(marketChest) && e.getClickedBlock().getType() == Material.CHEST) { e.setCancelled(true); if (e.getPlayer().hasPermission("automarket.use")) openSellMenu(e.getPlayer()); }
+    }
+
+    @EventHandler public void onBreak(BlockBreakEvent e) {
+        if (marketChest == null || !e.getBlock().getLocation().equals(marketChest)) return;
+        if (!e.getPlayer().hasPermission("automarket.admin")) { e.setCancelled(true); e.getPlayer().sendMessage(ChatColor.RED + "Only an AutoMarket admin can move the selling chest."); return; }
+        e.setDropItems(false); e.setExpToDrop(0); e.getBlock().setType(Material.AIR); // custom item returned below
+        ItemStack item = new ItemStack(Material.CHEST); ItemMeta meta = item.getItemMeta(); meta.setDisplayName(ChatColor.GREEN + "Spawn Sell Chest"); meta.setLore(List.of(ChatColor.GRAY + "Place to recreate the spawn market.")); meta.getPersistentDataContainer().set(chestKey, PersistentDataType.BYTE, (byte)1); item.setItemMeta(meta);
+        e.getBlock().getWorld().dropItemNaturally(e.getBlock().getLocation(), item); marketChest = null; saveChest(); removeHologram();
+    }
+
+    private double basePrice(Material m) {
+        if (!m.isItem() || m.isAir()) return 0;
+        String n = m.name();
+        if (n.contains("SPAWN_EGG") || n.contains("ELYTRA") || n.contains("TOTEM") || n.contains("COMMAND_BLOCK") || n.contains("BARRIER") || n.contains("BEDROCK") || n.contains("END_PORTAL")) return 0;
+        if (n.contains("NETHERITE")) return 150;
+        if (n.contains("ANCIENT_DEBRIS")) return 80;
+        if (n.contains("DIAMOND")) return n.contains("ORE") ? 32 : (n.contains("SWORD") || n.contains("PICKAXE") || n.contains("AXE") || n.contains("SHOVEL") || n.contains("HOE") || n.contains("HELMET") || n.contains("CHESTPLATE") || n.contains("LEGGINGS") || n.contains("BOOTS") ? 42 : 7);
+        if (n.contains("EMERALD")) return n.contains("ORE") ? 25 : 5;
+        if (n.contains("GOLD")) return n.contains("ORE") ? 9 : 2.5;
+        if (n.contains("IRON")) return n.contains("ORE") ? 6 : 1.8;
+        if (n.contains("COPPER")) return n.contains("ORE") ? 2.2 : 0.5;
+        if (n.contains("REDSTONE") || n.contains("LAPIS") || n.contains("AMETHYST")) return 2.0;
+        if (n.contains("OBSIDIAN")) return 3.0;
+        if (m.isEdible()) return 0.5 + (m.getMaxStackSize() <= 16 ? 1.0 : 0.2);
+        if (n.contains("LOG") || n.contains("WOOD") || n.contains("PLANKS")) return 0.8;
+        if (n.contains("STONE") || n.contains("COBBLESTONE") || n.contains("DIRT") || n.contains("SAND") || n.contains("GRAVEL")) return 0.12;
+        if (n.equals("STICK")) return 0.03;
+        if (m.getMaxStackSize() == 1) return 1.5;
+        return 0.25;
+    }
+    private double price(Material m) { double base = basePrice(m); if (base <= 0) return 0; return base * Math.max(MIN_MULTIPLIER, Math.min(MAX_MULTIPLIER, market.getOrDefault(m, 1.0))); }
+    private void applySupplyPressure(Material m, int amount) {
+        double now = market.getOrDefault(m, 1.0);
+        double drop = Math.min(0.18, Math.log1p(amount) * 0.012); // capped at 18% per transaction
+        market.put(m, Math.max(MIN_MULTIPLIER, now * (1.0 - drop)));
+    }
+    private void recoverPrices() { boolean changed = false; for (Material m : new ArrayList<>(market.keySet())) { double v = market.get(m); if (v < 1.0) { market.put(m, Math.min(1.0, v + RECOVERY_STEP)); changed = true; } } if (changed) saveMarket(); }
+
+    private void loadMarket() { if (!getDataFolder().exists()) getDataFolder().mkdirs(); for (String key : getConfig().getKeys(false)) { Material m = Material.matchMaterial(key); if (m != null) market.put(m, Math.max(MIN_MULTIPLIER, Math.min(MAX_MULTIPLIER, getConfig().getDouble(key, 1.0)))); } }
+    private void saveMarket() { var c = getConfig(); c.getKeys(false).forEach(k -> c.set(k, null)); market.forEach((m,v) -> c.set(m.name(), v)); saveConfig(); }
+    private void loadChest() { String w = getConfig().getString("market-chest.world"); if (w == null) return; World world = Bukkit.getWorld(w); if (world == null) return; marketChest = new Location(world, getConfig().getInt("market-chest.x"), getConfig().getInt("market-chest.y"), getConfig().getInt("market-chest.z")); }
+    private void saveChest() { if (marketChest == null) { getConfig().set("market-chest", null); } else { getConfig().set("market-chest.world", marketChest.getWorld().getName()); getConfig().set("market-chest.x", marketChest.getBlockX()); getConfig().set("market-chest.y", marketChest.getBlockY()); getConfig().set("market-chest.z", marketChest.getBlockZ()); } saveConfig(); }
+    private void recreateHologram() {
+        removeHologram();
+        if (marketChest == null || marketChest.getBlock().getType() != Material.CHEST) return;
+        spawnLabel(marketChest.clone().add(0.5, 1.75, 0.5), ChatColor.GREEN + "✦ SPAWN SELL ✦");
+        spawnLabel(marketChest.clone().add(0.5, 1.48, 0.5), ChatColor.WHITE + "Right-click to sell items");
+    }
+    private void spawnLabel(Location loc, String text) {
+        ArmorStand stand = loc.getWorld().spawn(loc, ArmorStand.class, a -> {
+            a.setInvisible(true); a.setMarker(true); a.setGravity(false); a.setSmall(true);
+            a.setCustomNameVisible(true); a.setCustomName(text); a.setInvulnerable(true); a.setPersistent(true);
+        });
+        hologramIds.add(stand.getUniqueId());
+    }
+    private void removeHologram() {
+        for (UUID id : new ArrayList<>(hologramIds)) { Entity e = Bukkit.getEntity(id); if (e != null) e.remove(); }
+        hologramIds.clear();
+        if (marketChest != null && marketChest.getWorld() != null) {
+            for (Entity e : marketChest.getWorld().getNearbyEntities(marketChest.clone().add(0.5, 1.5, 0.5), 0.8, 1.5, 0.8))
+                if (e instanceof ArmorStand a && a.isMarker() && a.isCustomNameVisible() && a.getCustomName() != null && a.getCustomName().contains("SPAWN SELL")) a.remove();
+        }
+    }
+}
