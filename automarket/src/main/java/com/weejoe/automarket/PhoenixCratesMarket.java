@@ -28,6 +28,7 @@ final class PhoenixCratesMarket {
     private static final Pattern ENCHANT = Pattern.compile("\\\"minecraft:([a-z0-9_]+)\\\"\\s*:\\s*(\\d+)");
     private final AutoMarketPlugin plugin;
     private final Map<Fingerprint, Double> prices = new ConcurrentHashMap<>();
+    private volatile Map<ItemKey, List<PriceCandidate>> fallbackIndex = Map.of();
 
     PhoenixCratesMarket(AutoMarketPlugin plugin) {
         this.plugin = plugin;
@@ -94,6 +95,12 @@ final class PhoenixCratesMarket {
         }
         prices.clear();
         prices.putAll(next);
+        Map<ItemKey, List<PriceCandidate>> index = new HashMap<>();
+        next.forEach((fingerprint, price) -> index
+                .computeIfAbsent(new ItemKey(fingerprint.material(), fingerprint.name()), ignored -> new ArrayList<>())
+                .add(new PriceCandidate(fingerprint.enchants(), price)));
+        index.replaceAll((key, candidates) -> List.copyOf(candidates));
+        fallbackIndex = Map.copyOf(index);
         plugin.getLogger().info("PhoenixCrates rarity prices refreshed: " + prices.size() + " item fingerprints.");
     }
 
@@ -107,13 +114,12 @@ final class PhoenixCratesMarket {
         // PhoenixCrates may apply additional enchantments while granting a reward.
         // Accept the configured reward fingerprint when its enchantments are all
         // present at equal or higher levels on the received item.
-        for (Map.Entry<Fingerprint, Double> entry : prices.entrySet()) {
-            Fingerprint configured = entry.getKey();
-            if (configured.material() != fingerprint.material()
-                    || !configured.name().equals(fingerprint.name())) continue;
-            boolean matches = configured.enchants().entrySet().stream().allMatch(enchant ->
+        List<PriceCandidate> candidates = fallbackIndex.get(new ItemKey(fingerprint.material(), fingerprint.name()));
+        if (candidates == null) return 0.0;
+        for (PriceCandidate candidate : candidates) {
+            boolean matches = candidate.enchants().entrySet().stream().allMatch(enchant ->
                     fingerprint.enchants().getOrDefault(enchant.getKey(), 0) >= enchant.getValue());
-            if (matches) return entry.getValue();
+            if (matches) return candidate.price();
         }
         return 0.0;
     }
@@ -217,6 +223,9 @@ final class PhoenixCratesMarket {
         double progress = Math.log(100.0 / chance) / Math.log(100.0 / MIN_CHANCE_PERCENT);
         return COMMON_PRICE * Math.pow(RAREST_PRICE / COMMON_PRICE, progress);
     }
+
+    private record ItemKey(Material material, String name) { }
+    private record PriceCandidate(SortedMap<String, Integer> enchants, double price) { }
 
     private record Fingerprint(Material material, String name, SortedMap<String, Integer> enchants) {
         static Fingerprint from(ItemStack item) {
