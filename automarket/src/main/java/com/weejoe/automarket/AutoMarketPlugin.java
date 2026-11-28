@@ -51,6 +51,11 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
 
     @Override public void onEnable() {
         saveDefaultConfig();
+        getConfig().addDefault("discord.enabled", false);
+        getConfig().addDefault("discord.webhook-url", "");
+        getConfig().addDefault("discord.price-alert-percent", 5.0);
+        getConfig().options().copyDefaults(true);
+        saveConfig();
         discord = new DiscordWebhook(this);
         controlKey = new NamespacedKey(this, "control");
         chestKey = new NamespacedKey(this, "market_chest");
