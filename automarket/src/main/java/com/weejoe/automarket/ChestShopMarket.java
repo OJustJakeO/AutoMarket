@@ -124,20 +124,32 @@ final class ChestShopMarket implements Listener {
     }
 
     private ShopObservation parseSign(Sign sign) {
-        String amountText = clean(sign.getLine(1));
+        if (!isValidChestShopSign(sign)) return null;
+
         int stackAmount;
+        String itemLine;
+        String priceLine;
         try {
-            stackAmount = Integer.parseInt(amountText);
-        } catch (NumberFormatException ex) {
-            return null;
+            stackAmount = ((Number) invokeChestShopSignStatic("getQuantity", sign)).intValue();
+            itemLine = String.valueOf(invokeChestShopSignStatic("getItem", sign));
+            priceLine = String.valueOf(invokeChestShopSignStatic("getPrice", sign));
+        } catch (ReflectiveOperationException | RuntimeException ex) {
+            // Fall back to the standard four-line ChestShop sign format.
+            try {
+                stackAmount = Integer.parseInt(clean(sign.getLine(1)));
+            } catch (NumberFormatException badAmount) {
+                return null;
+            }
+            itemLine = sign.getLine(3);
+            priceLine = sign.getLine(2);
         }
         if (stackAmount <= 0) return null;
 
-        String itemText = clean(sign.getLine(3)).replace(' ', '_');
+        String itemText = clean(itemLine).replace(' ', '_');
         Material material = Material.matchMaterial(itemText);
         if (material == null || !material.isItem() || material.isAir()) return null;
 
-        Matcher matcher = BUY_PRICE.matcher(clean(sign.getLine(2)));
+        Matcher matcher = BUY_PRICE.matcher(clean(priceLine));
         if (!matcher.find()) return null;
         String numeric = matcher.group(1).replaceAll("[£$€\\s]", "").replace(",", "");
         double totalPrice;
@@ -152,6 +164,25 @@ final class ChestShopMarket implements Listener {
         double perItem = totalPrice / stackAmount;
         if (!Double.isFinite(perItem) || perItem <= 0) return null;
         return new ShopObservation(material, perItem, stackAmount);
+    }
+
+    private boolean isValidChestShopSign(Sign sign) {
+        try {
+            Class<?> api = Class.forName("com.Acrobot.ChestShop.Signs.ChestShopSign", true,
+                    chestShopPlugin.getClass().getClassLoader());
+            return Boolean.TRUE.equals(api.getMethod("isValid", Sign.class).invoke(null, sign));
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException ex) {
+            // If the ChestShop API cannot be queried, use conservative sign-line checks.
+            String owner = clean(sign.getLine(0));
+            return !owner.isEmpty() && BUY_PRICE.matcher(clean(sign.getLine(2))).find();
+        }
+    }
+
+    private Object invokeChestShopSignStatic(String method, Sign sign) throws ReflectiveOperationException {
+        Class<?> api = Class.forName("com.Acrobot.ChestShop.Signs.ChestShopSign", true,
+                chestShopPlugin.getClass().getClassLoader());
+        Method accessor = api.getMethod(method, Sign.class);
+        return accessor.invoke(null, sign);
     }
 
     private String clean(String line) {
