@@ -83,7 +83,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
         if (marketChest != null) recreateHologram();
         Bukkit.getScheduler().runTaskTimer(this, this::recoverPrices, RECOVERY_INTERVAL_TICKS, RECOVERY_INTERVAL_TICKS);
         getLogger().info("AutoMarket enabled. /automarket; admin: /automarket givechest");
-        discord.send("Plugin started", "AutoMarket 0.2.0 is online.");
+        discord.send("Plugin started", "AutoMarket 0.2.1 is online.");
     }
 
     @Override public void onDisable() {
