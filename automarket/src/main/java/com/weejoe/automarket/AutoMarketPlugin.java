@@ -175,9 +175,16 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
             ItemStack it = inv.getItem(i);
             if (it == null || it.getType().isAir()) continue;
             if (isSellContainer(it)) {
-                for (ItemStack content : containerContents(it))
-                    if (sellable(content)) total += unitPrice(content) * content.getAmount();
-            } else if (sellable(it)) total += unitPrice(it) * it.getAmount();
+                for (ItemStack content : containerContents(it)) {
+                    double cratePrice = cratePrice(content);
+                    if (sellable(content, cratePrice))
+                        total += (cratePrice > 0.0 ? cratePrice : price(content.getType())) * content.getAmount();
+                }
+            } else {
+                double cratePrice = cratePrice(it);
+                if (sellable(it, cratePrice))
+                    total += (cratePrice > 0.0 ? cratePrice : price(it.getType())) * it.getAmount();
+            }
         }
         ItemStack b = button(Material.EMERALD_BLOCK, ChatColor.GREEN + "✦ SELL ITEMS ✦", "sell");
         ItemMeta meta = b.getItemMeta();
@@ -252,21 +259,25 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
         return container;
     }
 
-    private void addSaleItem(ItemStack item, Map<Material, Integer> quantities, Map<String, Integer> soldItems) {
-        double cratePrice = phoenixMarket == null ? 0.0 : phoenixMarket.price(item);
-        String itemLabel = item.hasItemMeta() && item.getItemMeta().hasDisplayName()
-                ? ChatColor.stripColor(item.getItemMeta().getDisplayName()) : item.getType().name();
-        if (itemLabel == null || itemLabel.isBlank()) itemLabel = item.getType().name();
-        soldItems.merge(itemLabel, item.getAmount(), Integer::sum);
-        if (cratePrice <= 0.0) quantities.merge(item.getType(), item.getAmount(), Integer::sum);
+    private void addSaleItem(ItemStack item, Map<Material, Integer> quantities, boolean cratePriced) {
+        if (!cratePriced) quantities.merge(item.getType(), item.getAmount(), Integer::sum);
+    }
+
+    private double cratePrice(ItemStack item) {
+        return phoenixMarket == null ? 0.0 : phoenixMarket.price(item);
     }
 
     private boolean sellable(ItemStack item) {
-        Material m = item.getType(); if (basePrice(m) <= 0) return false;
+        return sellable(item, cratePrice(item));
+    }
+
+    private boolean sellable(ItemStack item, double cratePrice) {
+        Material material = item.getType();
+        if (basePrice(material) <= 0) return false;
         // Prevent container-content duplication and custom metadata price exploits.
         if (isSellContainer(item)) return false;
-        // Exact configured PhoenixCrates reward fingerprints are explicitly trusted for rarity pricing.
-        if (phoenixMarket != null && phoenixMarket.price(item) > 0.0) return true;
+        // Only exact configured PhoenixCrates reward fingerprints may bypass metadata restrictions.
+        if (cratePrice > 0.0) return true;
         if (item.hasItemMeta()) {
             ItemMeta meta = item.getItemMeta();
             if (meta.hasDisplayName() || meta.hasLore() || meta.hasEnchants() || meta.getPersistentDataContainer().getKeys().size() > 0) return false;
@@ -274,19 +285,10 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
         return true;
     }
 
-    private double unitPrice(ItemStack item) {
-        if (phoenixMarket != null) {
-            double cratePrice = phoenixMarket.price(item);
-            if (cratePrice > 0.0) return cratePrice;
-        }
-        return price(item.getType());
-    }
-
     private void sell(Player p, Inventory inv) {
         UUID id = p.getUniqueId(); if (!processing.add(id)) return;
         try {
             Map<Material, Integer> quantities = new EnumMap<>(Material.class);
-            Map<String, Integer> soldItems = new LinkedHashMap<>();
             List<ItemStack> unsold = new ArrayList<>(); double payout = 0;
             // Compute every price before applying any market change: preview and sale use one snapshot.
             for (int slot = 0; slot < MARKET_MIN_SLOTS; slot++) {
@@ -294,23 +296,25 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
                 if (isSellContainer(item)) {
                     List<ItemStack> remaining = new ArrayList<>();
                     for (ItemStack content : containerContents(item)) {
-                        if (!sellable(content)) { remaining.add(content.clone()); continue; }
-                        addSaleItem(content, quantities, soldItems);
-                        payout += unitPrice(content) * content.getAmount();
+                        double cratePrice = cratePrice(content);
+                        if (!sellable(content, cratePrice)) { remaining.add(content.clone()); continue; }
+                        addSaleItem(content, quantities, cratePrice > 0.0);
+                        payout += (cratePrice > 0.0 ? cratePrice : price(content.getType())) * content.getAmount();
                     }
                     unsold.add(withContainerContents(item.clone(), remaining));
                     continue;
                 }
-                if (!sellable(item)) { unsold.add(item.clone()); continue; }
-                addSaleItem(item, quantities, soldItems);
-                payout += unitPrice(item) * item.getAmount();
+                double cratePrice = cratePrice(item);
+                if (!sellable(item, cratePrice)) { unsold.add(item.clone()); continue; }
+                addSaleItem(item, quantities, cratePrice > 0.0);
+                payout += (cratePrice > 0.0 ? cratePrice : price(item.getType())) * item.getAmount();
             }
             if (payout <= 0) {
                 p.sendMessage(ChatColor.YELLOW + "Nothing sellable in the chest menu.");
                 for (ItemStack item : unsold) {
                     if (item.hasItemMeta() && (item.getItemMeta().hasDisplayName() || item.getItemMeta().hasEnchants()) && phoenixMarket != null) {
                         String label = item.getItemMeta().hasDisplayName() ? item.getItemMeta().getDisplayName() : item.getType().name();
-                        discord.sendRateLimited("Crate/custom item not matched", "Item: " + ChatColor.stripColor(label) + "\nMaterial: " + item.getType().name() + "\nPreview: £0. Item returned; reward fingerprint did not match.", "crate-mismatch-" + item.getType().name() + "-" + label, 600000L);
+                        discord.sendRateLimited("Crate/custom item not matched", "Item: " + ChatColor.stripColor(label) + "\nMaterial: " + item.getType().name() + "\nPreview: £0. Item returned; reward fingerprint did not match.", "crate-mismatch-" + item.getType().name(), 600000L);
                     }
                 }
                 return;
@@ -321,9 +325,6 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
             unsold.forEach(it -> giveOrDrop(p, it));
             quantities.forEach(this::applySupplyPressure); saveMarket(); refreshSellButton(inv);
             p.sendMessage(ChatColor.GREEN + "Sold items for " + economy.format(payout) + ChatColor.GRAY + ". Unsellable items returned.");
-            String itemSummary = soldItems.entrySet().stream().limit(8)
-                    .map(e -> e.getValue() + "x " + e.getKey()).collect(java.util.stream.Collectors.joining(", "));
-            if (soldItems.size() > 8) itemSummary += " and " + (soldItems.size() - 8) + " more item types";
 
         } finally { processing.remove(id); }
     }
