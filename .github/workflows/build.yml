@@ -27,11 +27,11 @@ jobs:
           gradle-version: current
 
       - name: Build plugin
-        run: gradle -p automarket clean build
+        run: gradle -p automarket clean build -PbuildNumber=${GITHUB_RUN_NUMBER}
 
       - name: Upload plugin JAR
         uses: actions/upload-artifact@v7
         with:
-          name: AutoMarket-0.2.0
-          path: automarket/build/libs/AutoMarket-0.2.0.jar
+          name: AutoMarket-0.2.1-build-${{ github.run_number }}
+          path: automarket/build/libs/AutoMarket-0.2.1-build*.jar
           if-no-files-found: error
