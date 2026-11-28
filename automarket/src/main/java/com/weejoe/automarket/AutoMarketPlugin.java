@@ -113,6 +113,10 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
         if (args.length > 0 && args[0].equalsIgnoreCase("webhook")) {
             if (!sender.hasPermission("automarket.admin")) { sender.sendMessage(ChatColor.RED + "No permission."); return true; }
             if (args.length > 1 && args[1].equalsIgnoreCase("test")) {
+                if (!getConfig().getBoolean("discord.enabled", false)) {
+                    sender.sendMessage(ChatColor.RED + "Set discord.enabled: true in plugins/AutoMarket/config.yml first.");
+                    return true;
+                }
                 if (!discord.configured()) { sender.sendMessage(ChatColor.RED + "Set discord.webhook-url in plugins/AutoMarket/config.yml first."); return true; }
                 discord.send("Webhook test", "Discord notifications are connected.");
                 sender.sendMessage(ChatColor.GREEN + "Webhook test queued. Check your Discord channel."); return true;
