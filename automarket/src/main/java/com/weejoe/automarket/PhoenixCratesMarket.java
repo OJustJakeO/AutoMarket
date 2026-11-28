@@ -47,6 +47,7 @@ final class PhoenixCratesMarket {
         }
         if (!crateFolder.isDirectory()) {
             prices.clear();
+            fallbackIndex = Map.of();
             return;
         }
 
