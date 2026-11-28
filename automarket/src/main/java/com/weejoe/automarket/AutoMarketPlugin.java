@@ -26,6 +26,9 @@ import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.inventory.meta.BlockStateMeta;
+import org.bukkit.inventory.meta.BundleMeta;
+import org.bukkit.block.ShulkerBox;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.RegisteredServiceProvider;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -152,7 +155,14 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
 
     private void refreshSellButton(Inventory inv) {
         double total = 0;
-        for (int i = 0; i < MARKET_MIN_SLOTS; i++) { ItemStack it = inv.getItem(i); if (it != null && !it.getType().isAir() && sellable(it)) total += unitPrice(it) * it.getAmount(); }
+        for (int i = 0; i < MARKET_MIN_SLOTS; i++) {
+            ItemStack it = inv.getItem(i);
+            if (it == null || it.getType().isAir()) continue;
+            if (isSellContainer(it)) {
+                for (ItemStack content : containerContents(it))
+                    if (sellable(content)) total += unitPrice(content) * content.getAmount();
+            } else if (sellable(it)) total += unitPrice(it) * it.getAmount();
+        }
         ItemStack b = button(Material.LIME_STAINED_GLASS_PANE, ChatColor.GREEN + "Sell for " + economy.format(total), "sell");
         ItemMeta meta = b.getItemMeta(); meta.setLore(List.of(ChatColor.GRAY + "Global dynamic prices", ChatColor.GRAY + "Large sales lower demand price")); b.setItemMeta(meta); inv.setItem(SELL_SLOT, b);
     }
@@ -179,10 +189,57 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
         for (int raw : e.getRawSlots()) if (raw >= 45) { e.setCancelled(true); return; }
     }
 
+    private boolean isSellContainer(ItemStack item) {
+        if (item == null || item.getType().isAir()) return false;
+        Material m = item.getType();
+        return m == Material.BUNDLE || m.name().endsWith("_SHULKER_BOX");
+    }
+
+    private List<ItemStack> containerContents(ItemStack container) {
+        List<ItemStack> contents = new ArrayList<>();
+        if (container == null || !container.hasItemMeta()) return contents;
+        ItemMeta meta = container.getItemMeta();
+        if (meta instanceof BundleMeta bundleMeta) {
+            for (ItemStack item : bundleMeta.getItems())
+                if (item != null && !item.getType().isAir()) contents.add(item.clone());
+        } else if (meta instanceof BlockStateMeta blockMeta && blockMeta.getBlockState() instanceof ShulkerBox shulker) {
+            for (ItemStack item : shulker.getInventory().getContents())
+                if (item != null && !item.getType().isAir()) contents.add(item.clone());
+        }
+        return contents;
+    }
+
+    private ItemStack withContainerContents(ItemStack container, List<ItemStack> contents) {
+        if (container == null || !container.hasItemMeta()) return container;
+        ItemMeta meta = container.getItemMeta();
+        if (meta instanceof BundleMeta bundleMeta) {
+            bundleMeta.setItems(contents);
+            container.setItemMeta(bundleMeta);
+        } else if (meta instanceof BlockStateMeta blockMeta && blockMeta.getBlockState() instanceof ShulkerBox shulker) {
+            shulker.getInventory().clear();
+            ItemStack[] contentsArray = new ItemStack[shulker.getInventory().getSize()];
+            for (int i = 0; i < Math.min(contents.size(), contentsArray.length); i++)
+                contentsArray[i] = contents.get(i).clone();
+            shulker.getInventory().setContents(contentsArray);
+            blockMeta.setBlockState(shulker);
+            container.setItemMeta(blockMeta);
+        }
+        return container;
+    }
+
+    private void addSaleItem(ItemStack item, Map<Material, Integer> quantities, Map<String, Integer> soldItems) {
+        double cratePrice = phoenixMarket == null ? 0.0 : phoenixMarket.price(item);
+        String itemLabel = item.hasItemMeta() && item.getItemMeta().hasDisplayName()
+                ? ChatColor.stripColor(item.getItemMeta().getDisplayName()) : item.getType().name();
+        if (itemLabel == null || itemLabel.isBlank()) itemLabel = item.getType().name();
+        soldItems.merge(itemLabel, item.getAmount(), Integer::sum);
+        if (cratePrice <= 0.0) quantities.merge(item.getType(), item.getAmount(), Integer::sum);
+    }
+
     private boolean sellable(ItemStack item) {
         Material m = item.getType(); if (basePrice(m) <= 0) return false;
         // Prevent container-content duplication and custom metadata price exploits.
-        if (m == Material.SHULKER_BOX || m.name().endsWith("SHULKER_BOX") || m == Material.BUNDLE) return false;
+        if (isSellContainer(item)) return false;
         // Exact configured PhoenixCrates reward fingerprints are explicitly trusted for rarity pricing.
         if (phoenixMarket != null && phoenixMarket.price(item) > 0.0) return true;
         if (item.hasItemMeta()) {
@@ -209,14 +266,19 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
             // Compute every price before applying any market change: preview and sale use one snapshot.
             for (int slot = 0; slot < MARKET_MIN_SLOTS; slot++) {
                 ItemStack item = inv.getItem(slot); if (item == null || item.getType().isAir()) continue;
+                if (isSellContainer(item)) {
+                    List<ItemStack> remaining = new ArrayList<>();
+                    for (ItemStack content : containerContents(item)) {
+                        if (!sellable(content)) { remaining.add(content.clone()); continue; }
+                        addSaleItem(content, quantities, soldItems);
+                        payout += unitPrice(content) * content.getAmount();
+                    }
+                    unsold.add(withContainerContents(item.clone(), remaining));
+                    continue;
+                }
                 if (!sellable(item)) { unsold.add(item.clone()); continue; }
-                double cratePrice = phoenixMarket == null ? 0.0 : phoenixMarket.price(item);
+                addSaleItem(item, quantities, soldItems);
                 payout += unitPrice(item) * item.getAmount();
-                String itemLabel = item.hasItemMeta() && item.getItemMeta().hasDisplayName()
-                        ? ChatColor.stripColor(item.getItemMeta().getDisplayName()) : item.getType().name();
-                if (itemLabel == null || itemLabel.isBlank()) itemLabel = item.getType().name();
-                soldItems.merge(itemLabel, item.getAmount(), Integer::sum);
-                if (cratePrice <= 0.0) quantities.merge(item.getType(), item.getAmount(), Integer::sum);
             }
             if (payout <= 0) {
                 p.sendMessage(ChatColor.YELLOW + "Nothing sellable in the chest menu.");
