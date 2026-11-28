@@ -32,6 +32,7 @@ final class ChestShopMarket implements Listener {
     private static final Pattern BUY_PRICE = Pattern.compile("(?i)\\bB\\s*[:=]?\\s*([£$€]?\\s*[0-9][0-9,]*(?:\\.[0-9]+)?)");
     private final AutoMarketPlugin plugin;
     private final Map<String, ShopObservation> shops = new HashMap<>();
+    private final Map<Material, Double> medianBuyPriceByMaterial = new EnumMap<>(Material.class);
     private Plugin chestShopPlugin;
 
     ChestShopMarket(AutoMarketPlugin plugin) {
@@ -69,12 +70,18 @@ final class ChestShopMarket implements Listener {
     private void refreshEventSign(Event event) {
         Sign sign = invokeSign(event, "getSign");
         if (sign == null) return;
-        Bukkit.getScheduler().runTask(plugin, () -> updateSign(sign.getLocation()));
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            updateSign(sign.getLocation());
+            rebuildPriceCache();
+        });
     }
 
     private void removeEventSign(Event event) {
         Sign sign = invokeSign(event, "getSign");
-        if (sign != null) shops.remove(key(sign.getLocation()));
+        if (sign != null) {
+            shops.remove(key(sign.getLocation()));
+            rebuildPriceCache();
+        }
     }
 
     private Sign invokeSign(Event event, String methodName) {
@@ -88,19 +95,26 @@ final class ChestShopMarket implements Listener {
 
     @org.bukkit.event.EventHandler
     public void onChunkLoad(ChunkLoadEvent event) {
-        Bukkit.getScheduler().runTask(plugin, () -> scanChunk(event.getChunk()));
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            scanChunk(event.getChunk());
+            rebuildPriceCache();
+        });
     }
 
     @org.bukkit.event.EventHandler
     public void onBlockBreak(BlockBreakEvent event) {
         BlockState state = event.getBlock().getState();
-        if (state instanceof Sign sign) shops.remove(key(sign.getLocation()));
+        if (state instanceof Sign sign) {
+            shops.remove(key(sign.getLocation()));
+            rebuildPriceCache();
+        }
     }
 
     void scanLoadedChunks() {
         for (World world : Bukkit.getWorlds()) {
             for (org.bukkit.Chunk chunk : world.getLoadedChunks()) scanChunk(chunk);
         }
+        rebuildPriceCache();
         plugin.getLogger().info("ChestShop market scan complete: " + shops.size() + " known shops.");
     }
 
@@ -197,23 +211,28 @@ final class ChestShopMarket implements Listener {
         return shops.size();
     }
 
-    double adjustedPrice(Material material, double basePrice, double currentPrice) {
-        List<Double> observations = new ArrayList<>();
+    private void rebuildPriceCache() {
+        Map<Material, List<Double>> grouped = new EnumMap<>(Material.class);
         for (ShopObservation shop : shops.values()) {
-            if (shop.material == material && shop.buyPricePerItem > 0 && Double.isFinite(shop.buyPricePerItem))
-                observations.add(shop.buyPricePerItem);
+            if (shop.buyPricePerItem > 0 && Double.isFinite(shop.buyPricePerItem))
+                grouped.computeIfAbsent(shop.material, ignored -> new ArrayList<>()).add(shop.buyPricePerItem);
         }
-        if (observations.isEmpty()) return currentPrice;
+        medianBuyPriceByMaterial.clear();
+        grouped.forEach((material, observations) -> {
+            observations.sort(Double::compareTo);
+            int middle = observations.size() / 2;
+            double median = observations.size() % 2 == 1
+                    ? observations.get(middle)
+                    : (observations.get(middle - 1) + observations.get(middle)) / 2.0;
+            medianBuyPriceByMaterial.put(material, median);
+        });
+    }
 
-        observations.sort(Double::compareTo);
-        double median = observations.size() % 2 == 1
-                ? observations.get(observations.size() / 2)
-                : (observations.get(observations.size() / 2 - 1) + observations.get(observations.size() / 2)) / 2.0;
+    double adjustedPrice(Material material, double basePrice, double currentPrice) {
+        Double median = medianBuyPriceByMaterial.get(material);
+        if (median == null || basePrice <= 0) return currentPrice;
 
-        // Spawn is a guaranteed buyer, but should pay below the typical ChestShop
-        // customer purchase price to avoid buying cheap stock and instantly reselling it.
-        // Limit the market target to 2.5x the configured base price; existing supply
-        // pressure remains active and can lower the payout further.
+        // Cached median: price lookups are O(1), not a scan and sort of every shop.
         double marketTarget = Math.min(median * 0.85, basePrice * 2.5);
         double currentMultiplier = currentPrice / basePrice;
         double result = marketTarget * currentMultiplier;
