@@ -75,8 +75,8 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
         if (Bukkit.getPluginManager().getPlugin("PhoenixCrates") != null) {
             phoenixMarket = new PhoenixCratesMarket(this);
             phoenixMarket.refresh();
-            // Re-read live crate files periodically so reward edits are picked up without a code update.
-            Bukkit.getScheduler().runTaskTimer(this, phoenixMarket::refresh, 20L * 60L, 20L * 60L);
+            // Refresh crate reward fingerprints every five minutes; /automarket reload refreshes immediately.
+            Bukkit.getScheduler().runTaskTimer(this, phoenixMarket::refresh, 20L * 60L * 5L, 20L * 60L * 5L);
         }
         if (Bukkit.getPluginManager().getPlugin("ChestShop") != null) {
             chestShopMarket = new ChestShopMarket(this);
