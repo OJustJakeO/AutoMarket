@@ -13,12 +13,20 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /** Sends polished, rate-limited Discord embeds for AutoMarket events. */
 final class DiscordWebhook {
     private final JavaPlugin plugin;
     private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
     private final Map<String, Long> lastSent = new ConcurrentHashMap<>();
+    private final ConcurrentLinkedQueue<HttpRequest> pendingRequests = new ConcurrentLinkedQueue<>();
+    private final AtomicInteger pendingCount = new AtomicInteger();
+    private final AtomicBoolean dispatching = new AtomicBoolean();
+    private static final int MAX_PENDING_REQUESTS = 100;
 
     DiscordWebhook(JavaPlugin plugin) { this.plugin = plugin; }
 
@@ -101,15 +109,54 @@ final class DiscordWebhook {
             plugin.getLogger().warning("Discord webhook URL is invalid.");
             return;
         }
-        java.util.concurrent.CompletableFuture.runAsync(() -> {
-            try {
-                HttpResponse<Void> response = client.send(request, HttpResponse.BodyHandlers.discarding());
-                if (response.statusCode() < 200 || response.statusCode() >= 300)
+        enqueue(request);
+    }
+
+    private void enqueue(HttpRequest request) {
+        if (pendingCount.incrementAndGet() > MAX_PENDING_REQUESTS) {
+            pendingCount.decrementAndGet();
+            plugin.getLogger().warning("Discord notification queue is full; dropping an alert.");
+            return;
+        }
+        pendingRequests.add(request);
+        dispatchNext();
+    }
+
+    private void dispatchNext() {
+        if (!dispatching.compareAndSet(false, true)) return;
+        HttpRequest request = pendingRequests.poll();
+        if (request == null) {
+            dispatching.set(false);
+            if (!pendingRequests.isEmpty()) dispatchNext();
+            return;
+        }
+        pendingCount.decrementAndGet();
+        try {
+            client.sendAsync(request, HttpResponse.BodyHandlers.discarding()).whenComplete((response, error) -> {
+                if (error != null) {
+                    plugin.getLogger().warning("Discord webhook delivery failed: " + error.getClass().getSimpleName());
+                } else if (response.statusCode() < 200 || response.statusCode() >= 300) {
                     plugin.getLogger().warning("Discord webhook returned HTTP " + response.statusCode());
-            } catch (Exception ex) {
-                plugin.getLogger().warning("Discord webhook delivery failed: " + ex.getClass().getSimpleName());
-            }
-        });
+                }
+                // Serialize webhook traffic to stay comfortably below Discord's rate limit.
+                CompletableFuture.delayedExecutor(400, TimeUnit.MILLISECONDS).execute(() -> {
+                    dispatching.set(false);
+                    dispatchNext();
+                });
+            });
+        } catch (RuntimeException ex) {
+            plugin.getLogger().warning("Discord webhook delivery failed: " + ex.getClass().getSimpleName());
+            CompletableFuture.delayedExecutor(400, TimeUnit.MILLISECONDS).execute(() -> {
+                dispatching.set(false);
+                dispatchNext();
+            });
+        }
+    }
+
+    void shutdown() {
+        pendingRequests.clear();
+        pendingCount.set(0);
+    }
     }
 
     private int colorFor(String title) {
