@@ -101,7 +101,21 @@ final class PhoenixCratesMarket {
         if (item == null || item.getType().isAir()) return 0.0;
         Fingerprint fingerprint = Fingerprint.from(item);
         if (fingerprint == null) return 0.0;
-        return prices.getOrDefault(fingerprint, 0.0);
+        Double exact = prices.get(fingerprint);
+        if (exact != null) return exact;
+
+        // PhoenixCrates may apply additional enchantments while granting a reward.
+        // Accept the configured reward fingerprint when its enchantments are all
+        // present at equal or higher levels on the received item.
+        for (Map.Entry<Fingerprint, Double> entry : prices.entrySet()) {
+            Fingerprint configured = entry.getKey();
+            if (configured.material() != fingerprint.material()
+                    || !configured.name().equals(fingerprint.name())) continue;
+            boolean matches = configured.enchants().entrySet().stream().allMatch(enchant ->
+                    fingerprint.enchants().getOrDefault(enchant.getKey(), 0) >= enchant.getValue());
+            if (matches) return entry.getValue();
+        }
+        return 0.0;
     }
 
     private ItemStack resolveRewardItem(String configuredMaterial, ConfigurationSection stored) {
