@@ -12,7 +12,10 @@ repositories {
 dependencies {
     // Paper 26.3 API line. GitHub Actions builds with Java 25.
     compileOnly 'io.papermc.paper:paper-api:26.3.build.+'
-    compileOnly 'com.github.MilkBowl:VaultAPI:1.7'
+    // VaultAPI publishes an old Bukkit API transitively; Paper already supplies it.
+    compileOnly('com.github.MilkBowl:VaultAPI:1.7') {
+        exclude group: 'org.bukkit', module: 'bukkit'
+    }
 }
 
 java {
