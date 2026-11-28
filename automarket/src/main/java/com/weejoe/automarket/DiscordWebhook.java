@@ -24,7 +24,7 @@ final class DiscordWebhook {
         return url != null && url.startsWith("https://discord.com/api/webhooks/") && url.length() > 70;
     }
 
-    void send(String title, String message) { send(title, message, "general", 0L); }
+    void send(String title, String message) { post(title, message); }
 
     void sendRateLimited(String title, String message, String key, long cooldownMillis) {
         long now = System.currentTimeMillis();
@@ -36,7 +36,7 @@ final class DiscordWebhook {
         send(title, message);
     }
 
-    private void send(String title, String message) {
+    private void post(String title, String message) {
         if (!plugin.getConfig().getBoolean("discord.enabled", false) || !configured()) return;
         String url = plugin.getConfig().getString("discord.webhook-url", "");
         String content = "**AutoMarket · " + escape(title) + "**\\n" + escape(message);
