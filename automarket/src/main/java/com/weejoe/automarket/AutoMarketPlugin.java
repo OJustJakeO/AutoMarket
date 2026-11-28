@@ -324,7 +324,11 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
             if (response == null || !response.transactionSuccess()) { p.sendMessage(ChatColor.RED + "Payment failed; your items have been kept."); discord.send("Economy payment failed", "Sale payout was rejected by the economy provider. Items were kept."); return; }
             for (int slot = 0; slot < MARKET_MIN_SLOTS; slot++) inv.setItem(slot, null);
             unsold.forEach(it -> giveOrDrop(p, it));
-            quantities.forEach(this::applySupplyPressure); saveMarket(); refreshSellButton(inv);
+            if (!quantities.isEmpty()) {
+                quantities.forEach(this::applySupplyPressure);
+                saveMarket();
+            }
+            refreshSellButton(inv);
             p.sendMessage(ChatColor.GREEN + "Sold items for " + economy.format(payout) + ChatColor.GRAY + ". Unsellable items returned.");
 
         } finally { processing.remove(id); }
