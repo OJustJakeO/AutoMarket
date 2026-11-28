@@ -36,7 +36,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import java.util.*;
 
 public final class AutoMarketPlugin extends JavaPlugin implements Listener {
-    private static final int SELL_SLOT = 49, CANCEL_SLOT = 51;
+    private static final int SELL_SLOT = 48, CANCEL_SLOT = 50;
     private static final int MARKET_MIN_SLOTS = 45;
     private static final double MIN_MULTIPLIER = 0.10, MAX_MULTIPLIER = 2.50;
     private static final long RECOVERY_INTERVAL_TICKS = 20L * 60L * 5L;
@@ -142,7 +142,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
 
     private void openSellMenu(Player player) {
         Inventory inv = Bukkit.createInventory(player, 54, ChatColor.DARK_PURPLE + "✦ " + ChatColor.LIGHT_PURPLE + "AUTO MARKET " + ChatColor.DARK_PURPLE + "✦");
-        ItemStack filler = new ItemStack(Material.PURPLE_STAINED_GLASS_PANE);
+        ItemStack filler = new ItemStack(Material.PURPLE_STAINED_GLASS);
         ItemMeta fillerMeta = filler.getItemMeta();
         fillerMeta.setDisplayName(ChatColor.DARK_PURPLE + " ");
         filler.setItemMeta(fillerMeta);
