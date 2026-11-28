@@ -361,6 +361,13 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
         if (e.getClickedBlock().getLocation().equals(marketChest) && e.getClickedBlock().getType() == Material.CHEST) { e.setCancelled(true); if (e.getPlayer().hasPermission("automarket.use")) openSellMenu(e.getPlayer()); }
     }
 
+    @EventHandler public void onMarketChunkLoad(org.bukkit.event.world.ChunkLoadEvent e) {
+        if (marketChest == null || e.getWorld() != marketChest.getWorld()) return;
+        if (e.getChunk().getX() == (marketChest.getBlockX() >> 4)
+                && e.getChunk().getZ() == (marketChest.getBlockZ() >> 4))
+            Bukkit.getScheduler().runTask(this, this::recreateHologram);
+    }
+
     @EventHandler public void onBreak(BlockBreakEvent e) {
         if (marketChest == null || !e.getBlock().getLocation().equals(marketChest)) return;
         if (!e.getPlayer().hasPermission("automarket.admin")) { e.setCancelled(true); e.getPlayer().sendMessage(ChatColor.RED + "Only an AutoMarket admin can move the selling chest."); return; }
@@ -475,11 +482,27 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
             getLogger().severe("Could not save market.yml: " + ex.getMessage());
         }
     }
-    private void loadChest() { String w = getConfig().getString("market-chest.world"); if (w == null) return; World world = Bukkit.getWorld(w); if (world == null) return; marketChest = new Location(world, getConfig().getInt("market-chest.x"), getConfig().getInt("market-chest.y"), getConfig().getInt("market-chest.z")); }
+    private void loadChest() {
+        marketChest = null;
+        String worldName = getConfig().getString("market-chest.world");
+        if (worldName == null) return;
+        World world = Bukkit.getWorld(worldName);
+        if (world == null) {
+            getLogger().warning("Saved AutoMarket chest world is not currently loaded: " + worldName);
+            return;
+        }
+        marketChest = new Location(world, getConfig().getInt("market-chest.x"),
+                getConfig().getInt("market-chest.y"), getConfig().getInt("market-chest.z"));
+    }
     private void saveChest() { if (marketChest == null) { getConfig().set("market-chest", null); } else { getConfig().set("market-chest.world", marketChest.getWorld().getName()); getConfig().set("market-chest.x", marketChest.getBlockX()); getConfig().set("market-chest.y", marketChest.getBlockY()); getConfig().set("market-chest.z", marketChest.getBlockZ()); } saveConfig(); }
     private void recreateHologram() {
         removeHologram();
-        if (marketChest == null || marketChest.getBlock().getType() != Material.CHEST) return;
+        if (marketChest == null) return;
+        World world = marketChest.getWorld();
+        int chunkX = marketChest.getBlockX() >> 4;
+        int chunkZ = marketChest.getBlockZ() >> 4;
+        if (!world.isChunkLoaded(chunkX, chunkZ)) return;
+        if (marketChest.getBlock().getType() != Material.CHEST) return;
         spawnLabel(marketChest.clone().add(0.5, 1.75, 0.5), ChatColor.GREEN + "✦ SPAWN SELL ✦");
         spawnLabel(marketChest.clone().add(0.5, 1.48, 0.5), ChatColor.WHITE + "Right-click to sell items");
     }
@@ -493,7 +516,8 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
     private void removeHologram() {
         for (UUID id : new ArrayList<>(hologramIds)) { Entity e = Bukkit.getEntity(id); if (e != null) e.remove(); }
         hologramIds.clear();
-        if (marketChest != null && marketChest.getWorld() != null) {
+        if (marketChest != null && marketChest.getWorld() != null
+                && marketChest.getWorld().isChunkLoaded(marketChest.getBlockX() >> 4, marketChest.getBlockZ() >> 4)) {
             for (Entity e : marketChest.getWorld().getNearbyEntities(marketChest.clone().add(0.5, 1.5, 0.5), 0.8, 1.5, 0.8))
                 if (e instanceof ArmorStand a && a.isMarker() && a.isCustomNameVisible() && a.getCustomName() != null && a.getCustomName().contains("SPAWN SELL")) a.remove();
         }
