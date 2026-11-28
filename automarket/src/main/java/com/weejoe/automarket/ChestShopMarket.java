@@ -47,7 +47,6 @@ final class ChestShopMarket implements Listener {
         registerChestShopEvent("com.Acrobot.ChestShop.Events.ShopCreatedEvent", this::refreshEventSign);
         registerChestShopEvent("com.Acrobot.ChestShop.Events.ShopEditedEvent", this::refreshEventSign);
         registerChestShopEvent("com.Acrobot.ChestShop.Events.ShopDestroyedEvent", this::removeEventSign);
-        registerChestShopEvent("com.Acrobot.ChestShop.Events.TransactionEvent", this::refreshEventSign);
         scanLoadedChunks();
         plugin.getLogger().info("ChestShop market observer enabled; indexed " + shops.size() + " shops in loaded chunks.");
     }
@@ -100,15 +99,14 @@ final class ChestShopMarket implements Listener {
     public void onBlockBreak(BlockBreakEvent event) {
         BlockState state = event.getBlock().getState();
         if (state instanceof Sign sign) {
-            ShopObservation removed = shops.remove(key(sign.getLocation()));
+            ShopObservation removed = removeShop(key(sign.getLocation()));
             if (removed != null) rebuildPriceCache(removed.material);
         }
     }
 
     void scanLoadedChunks() {
-        Set<Material> dirtyMaterials = EnumSet.noneOf(Material.class);
         for (World world : Bukkit.getWorlds()) {
-            for (org.bukkit.Chunk chunk : world.getLoadedChunks()) scanChunk(chunk, dirtyMaterials);
+            for (org.bukkit.Chunk chunk : world.getLoadedChunks()) scanChunk(chunk, null);
         }
         rebuildPriceCache();
         plugin.getLogger().info("ChestShop market scan complete: " + shops.size() + " known shops.");
@@ -122,7 +120,8 @@ final class ChestShopMarket implements Listener {
 
     private void scanChunk(org.bukkit.Chunk chunk, Set<Material> dirtyMaterials) {
         for (BlockState state : chunk.getTileEntities()) {
-            if (state instanceof Sign sign) dirtyMaterials.addAll(updateSign(sign.getLocation()));
+            if (state instanceof Sign sign && dirtyMaterials != null) dirtyMaterials.addAll(updateSign(sign.getLocation()));
+            else if (state instanceof Sign sign) updateSign(sign.getLocation());
         }
     }
 
