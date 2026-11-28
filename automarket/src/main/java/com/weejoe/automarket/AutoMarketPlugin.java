@@ -31,6 +31,9 @@ import org.bukkit.inventory.meta.BundleMeta;
 import org.bukkit.block.ShulkerBox;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.RegisteredServiceProvider;
+import org.bukkit.configuration.file.YamlConfiguration;
+import java.io.File;
+import java.io.IOException;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.*;
@@ -50,6 +53,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
     private final Set<UUID> processing = new HashSet<>();
     private final Map<Material, Double> market = new EnumMap<>(Material.class);
     private Location marketChest;
+    private org.bukkit.scheduler.BukkitTask marketSaveTask;
     private final List<UUID> hologramIds = new ArrayList<>();
 
     @Override public void onEnable() {
@@ -90,7 +94,12 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
         for (Map.Entry<UUID, Inventory> e : new HashMap<>(sessions).entrySet()) {
             Player p = Bukkit.getPlayer(e.getKey()); if (p != null) returnContents(p, e.getValue());
         }
-        sessions.clear(); saveMarket(); saveChest(); removeHologram();
+        sessions.clear();
+        if (marketSaveTask != null) marketSaveTask.cancel();
+        marketSaveTask = null;
+        saveMarketNow();
+        saveChest();
+        removeHologram();
     }
 
     private boolean setupEconomy() {
@@ -134,7 +143,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
         }
         if (args.length > 0 && (args[0].equalsIgnoreCase("reload") || args[0].equalsIgnoreCase("reloadconfig"))) {
             if (!sender.hasPermission("automarket.admin")) { sender.sendMessage(ChatColor.RED + "No permission."); return true; }
-            reloadConfig(); loadMarket(); loadChest(); if (phoenixMarket != null) phoenixMarket.refresh(); if (marketChest != null) recreateHologram(); sender.sendMessage(ChatColor.GREEN + "AutoMarket config and market data reloaded."); return true;
+            saveMarketNow(); reloadConfig(); loadMarket(); loadChest(); if (phoenixMarket != null) phoenixMarket.refresh(); if (marketChest != null) recreateHologram(); sender.sendMessage(ChatColor.GREEN + "AutoMarket config and market data reloaded."); return true;
         }
         if (!(sender instanceof Player p)) { sender.sendMessage("Players only."); return true; }
         openSellMenu(p); return true;
@@ -406,8 +415,56 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
         if (changed) saveMarket();
     }
 
-    private void loadMarket() { market.clear(); if (!getDataFolder().exists()) getDataFolder().mkdirs(); for (String key : getConfig().getKeys(false)) { Material m = Material.matchMaterial(key); if (m != null) market.put(m, Math.max(MIN_MULTIPLIER, Math.min(MAX_MULTIPLIER, getConfig().getDouble(key, 1.0)))); } }
-    private void saveMarket() { var c = getConfig(); for (String key : new ArrayList<>(c.getKeys(false))) { if (Material.matchMaterial(key) != null) c.set(key, null); } market.forEach((m,v) -> c.set(m.name(), v)); saveConfig(); }
+    private void loadMarket() {
+        market.clear();
+        if (!getDataFolder().exists()) getDataFolder().mkdirs();
+        File marketFile = new File(getDataFolder(), "market.yml");
+        YamlConfiguration saved = YamlConfiguration.loadConfiguration(marketFile);
+        var prices = saved.getConfigurationSection("prices");
+        if (prices != null) {
+            for (String key : prices.getKeys(false)) {
+                Material material = Material.matchMaterial(key);
+                if (material != null)
+                    market.put(material, Math.max(MIN_MULTIPLIER, Math.min(MAX_MULTIPLIER, prices.getDouble(key, 1.0))));
+            }
+            return;
+        }
+
+        // One-time migration from earlier versions that stored multipliers in config.yml.
+        boolean migrated = false;
+        for (String key : new ArrayList<>(getConfig().getKeys(false))) {
+            Material material = Material.matchMaterial(key);
+            if (material == null) continue;
+            market.put(material, Math.max(MIN_MULTIPLIER, Math.min(MAX_MULTIPLIER, getConfig().getDouble(key, 1.0))));
+            getConfig().set(key, null);
+            migrated = true;
+        }
+        if (migrated) {
+            saveConfig();
+            saveMarketNow();
+            getLogger().info("Migrated market prices to market.yml.");
+        }
+    }
+
+    private void saveMarket() {
+        if (marketSaveTask != null) marketSaveTask.cancel();
+        // Coalesce bursts of sales into one small market.yml write.
+        marketSaveTask = Bukkit.getScheduler().runTaskLater(this, () -> {
+            marketSaveTask = null;
+            saveMarketNow();
+        }, 40L);
+    }
+
+    private void saveMarketNow() {
+        if (!getDataFolder().exists()) getDataFolder().mkdirs();
+        YamlConfiguration saved = new YamlConfiguration();
+        market.forEach((material, multiplier) -> saved.set("prices." + material.name(), multiplier));
+        try {
+            saved.save(new File(getDataFolder(), "market.yml"));
+        } catch (IOException ex) {
+            getLogger().severe("Could not save market.yml: " + ex.getMessage());
+        }
+    }
     private void loadChest() { String w = getConfig().getString("market-chest.world"); if (w == null) return; World world = Bukkit.getWorld(w); if (world == null) return; marketChest = new Location(world, getConfig().getInt("market-chest.x"), getConfig().getInt("market-chest.y"), getConfig().getInt("market-chest.z")); }
     private void saveChest() { if (marketChest == null) { getConfig().set("market-chest", null); } else { getConfig().set("market-chest.world", marketChest.getWorld().getName()); getConfig().set("market-chest.x", marketChest.getBlockX()); getConfig().set("market-chest.y", marketChest.getBlockY()); getConfig().set("market-chest.z", marketChest.getBlockZ()); } saveConfig(); }
     private void recreateHologram() {
