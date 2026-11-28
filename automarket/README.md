@@ -31,7 +31,7 @@ AutoMarket is a Vault-backed, automatic player sell market with a single admin-p
 
 ## Build
 Requires Java 25 and Gradle 8.14+ (or a compatible Gradle release). Run `gradle build`; output is `build/libs/AutoMarket-0.2.1-build<buildNumber>.jar`. GitHub Actions publishes the JAR directly as a release asset.
-The GitHub Actions workflow builds using Java 25. This source has not been compiled or server-tested in this workspace; test on a backup server first.
+GitHub Actions compiles the plugin using Java 25. CI confirms compilation, but it does not profile a live server or replace testing on a backup server.
 
 ## Pricing caveat
 Automatic base prices are heuristics, not an economic oracle. Plugin-added items are not automatically valued unless Bukkit registers them as Materials. Start with low balances and test sale limits on a staging server.
