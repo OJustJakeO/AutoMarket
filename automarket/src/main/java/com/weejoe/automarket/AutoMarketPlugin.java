@@ -315,8 +315,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
             String itemSummary = soldItems.entrySet().stream().limit(8)
                     .map(e -> e.getValue() + "x " + e.getKey()).collect(java.util.stream.Collectors.joining(", "));
             if (soldItems.size() > 8) itemSummary += " and " + (soldItems.size() - 8) + " more item types";
-            discord.send("Sale completed", "Player: " + p.getName() + "\nPayout: " + economy.format(payout)
-                    + "\nItems: " + itemSummary);
+
         } finally { processing.remove(id); }
     }
 
