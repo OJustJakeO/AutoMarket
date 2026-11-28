@@ -113,14 +113,15 @@ final class ChestShopMarket implements Listener {
 
     private void scanLoadedChunksBatch(List<org.bukkit.Chunk> chunks, int startIndex) {
         int endIndex = Math.min(startIndex + 12, chunks.size());
+        Set<Material> dirtyMaterials = EnumSet.noneOf(Material.class);
         for (int i = startIndex; i < endIndex; i++) {
             org.bukkit.Chunk chunk = chunks.get(i);
-            if (chunk.isLoaded()) scanChunk(chunk, null);
+            if (chunk.isLoaded()) scanChunk(chunk, dirtyMaterials);
         }
+        dirtyMaterials.forEach(this::rebuildPriceCache);
         if (endIndex < chunks.size()) {
             Bukkit.getScheduler().runTask(plugin, () -> scanLoadedChunksBatch(chunks, endIndex));
         } else {
-            rebuildPriceCache();
             plugin.getLogger().info("ChestShop market scan complete: " + shops.size() + " known shops.");
         }
     }
