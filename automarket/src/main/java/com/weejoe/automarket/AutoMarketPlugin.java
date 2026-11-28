@@ -95,6 +95,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
             Player p = Bukkit.getPlayer(e.getKey()); if (p != null) returnContents(p, e.getValue());
         }
         sessions.clear();
+        if (discord != null) discord.shutdown();
         if (marketSaveTask != null) marketSaveTask.cancel();
         marketSaveTask = null;
         saveMarketNow();
