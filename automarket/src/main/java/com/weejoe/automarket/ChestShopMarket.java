@@ -120,8 +120,10 @@ final class ChestShopMarket implements Listener {
 
     private void scanChunk(org.bukkit.Chunk chunk, Set<Material> dirtyMaterials) {
         for (BlockState state : chunk.getTileEntities()) {
-            if (state instanceof Sign sign && dirtyMaterials != null) dirtyMaterials.addAll(updateSign(sign.getLocation()));
-            else if (state instanceof Sign sign) updateSign(sign.getLocation());
+            if (state instanceof Sign sign) {
+                Set<Material> changed = updateSign(sign.getLocation());
+                if (dirtyMaterials != null) dirtyMaterials.addAll(changed);
+            }
         }
     }
 
