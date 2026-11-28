@@ -1,4 +1,4 @@
-# AutoMarket 0.2.0 (Paper 26.3)
+# AutoMarket 0.2.1 (Paper 26.3)
 
 AutoMarket is a Vault-backed, automatic player sell market with a single admin-placeable spawn chest.
 
@@ -19,14 +19,18 @@ AutoMarket is a Vault-backed, automatic player sell market with a single admin-p
 - One active market chest; admin can break and relocate it.
 - Floating ArmorStand label above the chest; recreated on enable/place and removed on break.
 - GUI has 45 item slots, a payout preview, sell and cancel buttons.
+- Shulker boxes and bundles can be sold by contents; the container is returned and unsellable contents are preserved.
+- Discord webhook alerts for significant price upgrades/downgrades and important errors; individual sales are not broadcast.
+- ChestShop prices are cached by material and its loaded-chunk index is built in small tick batches.
 - Price snapshot per transaction; deposit is attempted before clearing sell inventory.
 - Material-based estimated base values with global supply pressure and bounded price multipliers.
 - Prices recover toward baseline every five minutes while below baseline.
-- Shulker boxes/bundles and items with custom names, lore, enchantments, or plugin PDC are not accepted.
-- Market multipliers and chest coordinates persist in `plugins/AutoMarket/config.yml`.
+- Items with custom names, lore, enchantments, or plugin PDC are rejected unless they match a configured PhoenixCrates reward fingerprint. Containers are processed by their contents.
+- Market multipliers persist in `plugins/AutoMarket/market.yml`; the market chest location and Discord settings remain in `plugins/AutoMarket/config.yml`.
+- Market data saves are coalesced for two seconds after price changes to avoid repeated disk writes during bursts.
 
 ## Build
-Requires Java 25 and Gradle 8.14+ (or a compatible Gradle release). Run `gradle build`; output is `build/libs/AutoMarket-0.2.0.jar`.
+Requires Java 25 and Gradle 8.14+ (or a compatible Gradle release). Run `gradle build`; output is `build/libs/AutoMarket-0.2.1-build<buildNumber>.jar`. GitHub Actions publishes the JAR directly as a release asset.
 The GitHub Actions workflow builds using Java 25. This source has not been compiled or server-tested in this workspace; test on a backup server first.
 
 ## Pricing caveat
