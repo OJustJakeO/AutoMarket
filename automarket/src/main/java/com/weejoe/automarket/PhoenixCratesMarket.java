@@ -28,6 +28,7 @@ final class PhoenixCratesMarket {
     private static final Pattern ENCHANT = Pattern.compile("\\\"minecraft:([a-z0-9_]+)\\\"\\s*:\\s*(\\d+)");
     private final AutoMarketPlugin plugin;
     private final Map<Fingerprint, Double> prices = new ConcurrentHashMap<>();
+    private String lastFileSignature = "";
     private volatile Map<ItemKey, List<PriceCandidate>> fallbackIndex = Map.of();
 
     PhoenixCratesMarket(AutoMarketPlugin plugin) {
@@ -48,12 +49,18 @@ final class PhoenixCratesMarket {
         if (!crateFolder.isDirectory()) {
             prices.clear();
             fallbackIndex = Map.of();
+            lastFileSignature = "";
             return;
         }
 
         File[] files = crateFolder.listFiles((dir, name) -> name.toLowerCase(Locale.ROOT).endsWith(".yml")
                 && !name.toLowerCase(Locale.ROOT).endsWith(".backup.yml"));
         if (files == null) return;
+        Arrays.sort(files, Comparator.comparing(File::getName));
+        String signature = Arrays.stream(files)
+                .map(file -> file.getName() + ":" + file.lastModified() + ":" + file.length())
+                .collect(java.util.stream.Collectors.joining("|"));
+        if (signature.equals(lastFileSignature)) return;
 
         for (File file : files) {
             try {
@@ -102,6 +109,7 @@ final class PhoenixCratesMarket {
                 .add(new PriceCandidate(fingerprint.enchants(), price)));
         index.replaceAll((key, candidates) -> List.copyOf(candidates));
         fallbackIndex = Map.copyOf(index);
+        lastFileSignature = signature;
         plugin.getLogger().info("PhoenixCrates rarity prices refreshed: " + prices.size() + " item fingerprints.");
     }
 
