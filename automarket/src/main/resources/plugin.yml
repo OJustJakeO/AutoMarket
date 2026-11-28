@@ -1,5 +1,5 @@
 name: AutoMarket
-version: 0.2.0
+version: 0.2.1
 author: WeeJoe
 main: com.weejoe.automarket.AutoMarketPlugin
 api-version: '26.3'
