@@ -66,11 +66,12 @@ final class DiscordWebhook {
         if (fields.size() > 25) fields = fields.subList(0, 25);
 
         StringBuilder embed = new StringBuilder("{");
-        embed.append("\"title\":\"").append(json(decoratedTitle)).append("\",");
+        embed.append("\"title\":\"").append(json("AutoMarket  •  " + decoratedTitle)).append("\",");
         embed.append("\"description\":\"").append(json(description)).append("\",");
         embed.append("\"color\":").append(color).append(',');
         embed.append("\"timestamp\":\"").append(Instant.now().toString()).append("\",");
-        embed.append("\"footer\":{\"text\":\"").append(json("AutoMarket • Server market notifications")).append("\"}");
+        embed.append("\"author\":{\"name\":\"").append(json("✦ AUTO MARKET  /  LIVE SERVER")).append("\"},");
+        embed.append("\"footer\":{\"text\":\"").append(json("AutoMarket • v" + plugin.getDescription().getVersion() + " • Market activity")).append("\"}");
         if (!fields.isEmpty()) {
             embed.append(",\"fields\":[");
             for (int i = 0; i < fields.size(); i++) {
@@ -78,9 +79,12 @@ final class DiscordWebhook {
                 String[] field = fields.get(i);
                 String name = field[0].length() > 256 ? field[0].substring(0, 256) : field[0];
                 String value = field[1].length() > 1024 ? field[1].substring(0, 1021) + "..." : field[1];
+                boolean inline = !(name.equalsIgnoreCase("Reason")
+                        || name.equalsIgnoreCase("Items")
+                        || name.equalsIgnoreCase("Details"));
                 embed.append("{\"name\":\"").append(json(name))
                         .append("\",\"value\":\"").append(json(value))
-                        .append("\",\"inline\":true}");
+                        .append("\",\"inline\":").append(inline).append('}');
             }
             embed.append(']');
         }
