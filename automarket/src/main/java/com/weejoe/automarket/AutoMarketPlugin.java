@@ -39,6 +39,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
     private static final long RECOVERY_INTERVAL_TICKS = 20L * 60L * 5L;
     private static final double RECOVERY_STEP = 0.015;
     private Economy economy;
+    private PhoenixCratesMarket phoenixMarket;
     private NamespacedKey controlKey, chestKey;
     private final Map<UUID, Inventory> sessions = new HashMap<>();
     private final Set<UUID> processing = new HashSet<>();
@@ -55,6 +56,12 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
         }
         loadMarket(); loadChest();
         Bukkit.getPluginManager().registerEvents(this, this);
+        if (Bukkit.getPluginManager().getPlugin("PhoenixCrates") != null) {
+            phoenixMarket = new PhoenixCratesMarket(this);
+            phoenixMarket.refresh();
+            // Re-read live crate files periodically so reward edits are picked up without a code update.
+            Bukkit.getScheduler().runTaskTimer(this, phoenixMarket::refresh, 20L * 60L, 20L * 60L);
+        }
         if (marketChest != null) recreateHologram();
         Bukkit.getScheduler().runTaskTimer(this, this::recoverPrices, RECOVERY_INTERVAL_TICKS, RECOVERY_INTERVAL_TICKS);
         getLogger().info("AutoMarket enabled. /automarket; admin: /automarket givechest");
@@ -98,7 +105,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
         }
         if (args.length > 0 && args[0].equalsIgnoreCase("reload")) {
             if (!sender.hasPermission("automarket.admin")) { sender.sendMessage(ChatColor.RED + "No permission."); return true; }
-            reloadConfig(); loadMarket(); sender.sendMessage(ChatColor.GREEN + "AutoMarket data reloaded."); return true;
+            reloadConfig(); loadMarket(); if (phoenixMarket != null) phoenixMarket.refresh(); sender.sendMessage(ChatColor.GREEN + "AutoMarket data reloaded."); return true;
         }
         if (!(sender instanceof Player p)) { sender.sendMessage("Players only."); return true; }
         openSellMenu(p); return true;
@@ -119,7 +126,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
 
     private void refreshSellButton(Inventory inv) {
         double total = 0;
-        for (int i = 0; i < MARKET_MIN_SLOTS; i++) { ItemStack it = inv.getItem(i); if (it != null && !it.getType().isAir() && sellable(it)) total += price(it.getType()) * it.getAmount(); }
+        for (int i = 0; i < MARKET_MIN_SLOTS; i++) { ItemStack it = inv.getItem(i); if (it != null && !it.getType().isAir() && sellable(it)) total += unitPrice(it) * it.getAmount(); }
         ItemStack b = button(Material.LIME_STAINED_GLASS_PANE, ChatColor.GREEN + "Sell for " + economy.format(total), "sell");
         ItemMeta meta = b.getItemMeta(); meta.setLore(List.of(ChatColor.GRAY + "Global dynamic prices", ChatColor.GRAY + "Large sales lower demand price")); b.setItemMeta(meta); inv.setItem(SELL_SLOT, b);
     }
@@ -150,11 +157,21 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
         Material m = item.getType(); if (basePrice(m) <= 0) return false;
         // Prevent container-content duplication and custom metadata price exploits.
         if (m == Material.SHULKER_BOX || m.name().endsWith("SHULKER_BOX") || m == Material.BUNDLE) return false;
+        // Exact configured PhoenixCrates reward fingerprints are explicitly trusted for rarity pricing.
+        if (phoenixMarket != null && phoenixMarket.price(item) > 0.0) return true;
         if (item.hasItemMeta()) {
             ItemMeta meta = item.getItemMeta();
             if (meta.hasDisplayName() || meta.hasLore() || meta.hasEnchants() || meta.getPersistentDataContainer().getKeys().size() > 0) return false;
         }
         return true;
+    }
+
+    private double unitPrice(ItemStack item) {
+        if (phoenixMarket != null) {
+            double cratePrice = phoenixMarket.price(item);
+            if (cratePrice > 0.0) return cratePrice;
+        }
+        return price(item.getType());
     }
 
     private void sell(Player p, Inventory inv) {
@@ -166,7 +183,9 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
             for (int slot = 0; slot < MARKET_MIN_SLOTS; slot++) {
                 ItemStack item = inv.getItem(slot); if (item == null || item.getType().isAir()) continue;
                 if (!sellable(item)) { unsold.add(item.clone()); continue; }
-                payout += price(item.getType()) * item.getAmount(); quantities.merge(item.getType(), item.getAmount(), Integer::sum);
+                double cratePrice = phoenixMarket == null ? 0.0 : phoenixMarket.price(item);
+                payout += unitPrice(item) * item.getAmount();
+                if (cratePrice <= 0.0) quantities.merge(item.getType(), item.getAmount(), Integer::sum);
             }
             if (payout <= 0) { p.sendMessage(ChatColor.YELLOW + "Nothing sellable in the chest menu."); return; }
             var response = economy.depositPlayer(p, payout);
@@ -238,7 +257,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
     private void recoverPrices() { boolean changed = false; for (Material m : new ArrayList<>(market.keySet())) { double v = market.get(m); if (v < 1.0) { market.put(m, Math.min(1.0, v + RECOVERY_STEP)); changed = true; } } if (changed) saveMarket(); }
 
     private void loadMarket() { if (!getDataFolder().exists()) getDataFolder().mkdirs(); for (String key : getConfig().getKeys(false)) { Material m = Material.matchMaterial(key); if (m != null) market.put(m, Math.max(MIN_MULTIPLIER, Math.min(MAX_MULTIPLIER, getConfig().getDouble(key, 1.0)))); } }
-    private void saveMarket() { var c = getConfig(); c.getKeys(false).forEach(k -> c.set(k, null)); market.forEach((m,v) -> c.set(m.name(), v)); saveConfig(); }
+    private void saveMarket() { var c = getConfig(); for (String key : new ArrayList<>(c.getKeys(false))) { if (Material.matchMaterial(key) != null) c.set(key, null); } market.forEach((m,v) -> c.set(m.name(), v)); saveConfig(); }
     private void loadChest() { String w = getConfig().getString("market-chest.world"); if (w == null) return; World world = Bukkit.getWorld(w); if (world == null) return; marketChest = new Location(world, getConfig().getInt("market-chest.x"), getConfig().getInt("market-chest.y"), getConfig().getInt("market-chest.z")); }
     private void saveChest() { if (marketChest == null) { getConfig().set("market-chest", null); } else { getConfig().set("market-chest.world", marketChest.getWorld().getName()); getConfig().set("market-chest.x", marketChest.getBlockX()); getConfig().set("market-chest.y", marketChest.getBlockY()); getConfig().set("market-chest.z", marketChest.getBlockZ()); } saveConfig(); }
     private void recreateHologram() {
