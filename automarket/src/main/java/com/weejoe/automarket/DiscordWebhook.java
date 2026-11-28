@@ -46,7 +46,6 @@ final class DiscordWebhook {
         String safeMessage = message == null ? "" : message;
         int color = colorFor(safeTitle);
         String decoratedTitle = decorateTitle(safeTitle);
-        String description = new StringBuilder(safeMessage).toString();
         List<String[]> fields = new ArrayList<>();
         StringBuilder textDescription = new StringBuilder();
         for (String line : safeMessage.split("\\R")) {
@@ -59,32 +58,34 @@ final class DiscordWebhook {
                     continue;
                 }
             }
-            if (textDescription.length() > 0) textDescription.append('\\n');
+            if (textDescription.length() > 0) textDescription.append('\n');
             textDescription.append(line);
         }
-        description = textDescription.length() == 0 ? "\\u200b" : textDescription.toString();
+        String description = textDescription.length() == 0 ? "\u200b" : textDescription.toString();
         if (description.length() > 4000) description = description.substring(0, 3997) + "...";
         if (fields.size() > 25) fields = fields.subList(0, 25);
 
         StringBuilder embed = new StringBuilder("{");
-        embed.append("\\"title\\":\\").append(json(decoratedTitle)).append("\\",");
-        embed.append("\\"description\\":\\").append(json(description)).append("\\",");
-        embed.append("\\"color\\":").append(color).append(',');
-        embed.append("\\"timestamp\\":\\").append(Instant.now().toString()).append("\\",");
-        embed.append("\\"footer\\":{\\"text\\":\\").append(json("AutoMarket • Server market notifications")).append("\\"}");
+        embed.append("\"title\":\"").append(json(decoratedTitle)).append("\",");
+        embed.append("\"description\":\"").append(json(description)).append("\",");
+        embed.append("\"color\":").append(color).append(',');
+        embed.append("\"timestamp\":\"").append(Instant.now().toString()).append("\",");
+        embed.append("\"footer\":{\"text\":\"").append(json("AutoMarket • Server market notifications")).append("\"}");
         if (!fields.isEmpty()) {
-            embed.append(",\\"fields\\":[");
+            embed.append(",\"fields\":[");
             for (int i = 0; i < fields.size(); i++) {
                 if (i > 0) embed.append(',');
                 String[] field = fields.get(i);
-                embed.append("{\\"name\\":\\").append(json(field[0].length() > 256 ? field[0].substring(0, 256) : field[0]))
-                        .append("\\",\\"value\\":\\").append(json(field[1].length() > 1024 ? field[1].substring(0, 1021) + "..." : field[1]))
-                        .append("\\",\\"inline\\":true}");
+                String name = field[0].length() > 256 ? field[0].substring(0, 256) : field[0];
+                String value = field[1].length() > 1024 ? field[1].substring(0, 1021) + "..." : field[1];
+                embed.append("{\"name\":\"").append(json(name))
+                        .append("\",\"value\":\"").append(json(value))
+                        .append("\",\"inline\":true}");
             }
             embed.append(']');
         }
         embed.append('}');
-        String body = "{\\"embeds\\":[" + embed + "],\\"allowed_mentions\\":{\\"parse\\":[]}}";
+        String body = "{\"embeds\":[" + embed + "],\"allowed_mentions\":{\"parse\":[]}}";
         HttpRequest request;
         try {
             request = HttpRequest.newBuilder(URI.create(url))
@@ -134,17 +135,17 @@ final class DiscordWebhook {
         for (int i = 0; i < input.length(); i++) {
             char c = input.charAt(i);
             switch (c) {
-                case '"' -> out.append("\\\\\"");
-                case '\\\\' -> out.append("\\\\\\\\");
-                case '\\n' -> out.append("\\\\n");
-                case '\\r' -> out.append("\\\\r");
-                case '\\t' -> out.append("\\\\t");
+                case '"' -> out.append("\\\"");
+                case '\\' -> out.append("\\\\");
+                case '\n' -> out.append("\\n");
+                case '\r' -> out.append("\\r");
+                case '\t' -> out.append("\\t");
                 default -> {
-                    if (c < 0x20) out.append(String.format(Locale.ROOT, "\\\\u%04x", (int) c));
+                    if (c < 0x20) out.append(String.format(Locale.ROOT, "\\u%04x", (int) c));
                     else out.append(c);
                 }
             }
         }
-        return out.toString().replace("@", "@\\u200b");
+        return out.toString().replace("@", "@​");
     }
 }
