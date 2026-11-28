@@ -204,6 +204,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
         UUID id = p.getUniqueId(); if (!processing.add(id)) return;
         try {
             Map<Material, Integer> quantities = new EnumMap<>(Material.class);
+            Map<String, Integer> soldItems = new LinkedHashMap<>();
             List<ItemStack> unsold = new ArrayList<>(); double payout = 0;
             // Compute every price before applying any market change: preview and sale use one snapshot.
             for (int slot = 0; slot < MARKET_MIN_SLOTS; slot++) {
@@ -211,6 +212,10 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
                 if (!sellable(item)) { unsold.add(item.clone()); continue; }
                 double cratePrice = phoenixMarket == null ? 0.0 : phoenixMarket.price(item);
                 payout += unitPrice(item) * item.getAmount();
+                String itemLabel = item.hasItemMeta() && item.getItemMeta().hasDisplayName()
+                        ? ChatColor.stripColor(item.getItemMeta().getDisplayName()) : item.getType().name();
+                if (itemLabel == null || itemLabel.isBlank()) itemLabel = item.getType().name();
+                soldItems.merge(itemLabel, item.getAmount(), Integer::sum);
                 if (cratePrice <= 0.0) quantities.merge(item.getType(), item.getAmount(), Integer::sum);
             }
             if (payout <= 0) {
@@ -229,6 +234,11 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
             unsold.forEach(it -> giveOrDrop(p, it));
             quantities.forEach(this::applySupplyPressure); saveMarket(); refreshSellButton(inv);
             p.sendMessage(ChatColor.GREEN + "Sold items for " + economy.format(payout) + ChatColor.GRAY + ". Unsellable items returned.");
+            String itemSummary = soldItems.entrySet().stream().limit(8)
+                    .map(e -> e.getValue() + "x " + e.getKey()).collect(java.util.stream.Collectors.joining(", "));
+            if (soldItems.size() > 8) itemSummary += " and " + (soldItems.size() - 8) + " more item types";
+            discord.send("Sale completed", "Player: " + p.getName() + "\nPayout: " + economy.format(payout)
+                    + "\nItems: " + itemSummary);
         } finally { processing.remove(id); }
     }
 
