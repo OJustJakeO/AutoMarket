@@ -124,6 +124,9 @@ final class PhoenixCratesMarket {
             String id = configuredMaterial.substring(7);
             if (stored == null) return null;
             Object raw = stored.get(id);
+            // Bukkit's YAML loader may already deserialize the stored object into
+            // an ItemStack instead of leaving its serialized map.
+            if (raw instanceof ItemStack itemStack) return itemStack.clone();
             Map<String, Object> serialized = toMap(raw);
             if (serialized == null) return null;
             ItemStack parsed = deserializeModernItem(serialized);
