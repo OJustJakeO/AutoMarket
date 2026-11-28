@@ -53,6 +53,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
     private final Set<UUID> processing = new HashSet<>();
     private final Map<Material, Double> market = new EnumMap<>(Material.class);
     private Location marketChest;
+    private boolean chestLocationUnresolved;
     private org.bukkit.scheduler.BukkitTask marketSaveTask;
     private final List<UUID> hologramIds = new ArrayList<>();
 
@@ -350,15 +351,29 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
     @EventHandler public void onPlace(BlockPlaceEvent e) {
         ItemStack hand = e.getItemInHand(); if (!hand.hasItemMeta() || !hand.getItemMeta().getPersistentDataContainer().has(chestKey, PersistentDataType.BYTE)) return;
         if (!e.getPlayer().hasPermission("automarket.admin")) { e.setCancelled(true); e.getPlayer().sendMessage(ChatColor.RED + "Only an AutoMarket admin can place this chest."); return; }
+        if (chestLocationUnresolved) {
+            e.setCancelled(true);
+            e.getPlayer().sendMessage(ChatColor.RED + "The saved AutoMarket chest world is not loaded yet.");
+            return;
+        }
         if (marketChest != null) { e.setCancelled(true); e.getPlayer().sendMessage(ChatColor.RED + "There is already an AutoMarket selling chest. Break it first."); return; }
         if (e.getBlockPlaced().getType() != Material.CHEST) { e.setCancelled(true); return; }
-        marketChest = e.getBlockPlaced().getLocation(); saveChest(); Bukkit.getScheduler().runTask(this, this::recreateHologram);
+        marketChest = e.getBlockPlaced().getLocation(); chestLocationUnresolved = false; saveChest(); Bukkit.getScheduler().runTask(this, this::recreateHologram);
         e.getPlayer().sendMessage(ChatColor.GREEN + "Spawn Sell chest placed. Hologram created.");
     }
 
     @EventHandler public void onInteract(PlayerInteractEvent e) {
         if (e.getHand() != EquipmentSlot.HAND || e.getClickedBlock() == null || marketChest == null) return;
         if (e.getClickedBlock().getLocation().equals(marketChest) && e.getClickedBlock().getType() == Material.CHEST) { e.setCancelled(true); if (e.getPlayer().hasPermission("automarket.use")) openSellMenu(e.getPlayer()); }
+    }
+
+    @EventHandler public void onMarketWorldLoad(org.bukkit.event.world.WorldLoadEvent e) {
+        if (!chestLocationUnresolved) return;
+        String savedWorld = getConfig().getString("market-chest.world");
+        if (savedWorld != null && savedWorld.equalsIgnoreCase(e.getWorld().getName())) {
+            loadChest();
+            if (marketChest != null) recreateHologram();
+        }
     }
 
     @EventHandler public void onMarketChunkLoad(org.bukkit.event.world.ChunkLoadEvent e) {
@@ -373,7 +388,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
         if (!e.getPlayer().hasPermission("automarket.admin")) { e.setCancelled(true); e.getPlayer().sendMessage(ChatColor.RED + "Only an AutoMarket admin can move the selling chest."); return; }
         e.setDropItems(false); e.setExpToDrop(0); e.getBlock().setType(Material.AIR); // custom item returned below
         ItemStack item = new ItemStack(Material.CHEST); ItemMeta meta = item.getItemMeta(); meta.setDisplayName(ChatColor.GREEN + "Spawn Sell Chest"); meta.setLore(List.of(ChatColor.GRAY + "Place to recreate the spawn market.")); meta.getPersistentDataContainer().set(chestKey, PersistentDataType.BYTE, (byte)1); item.setItemMeta(meta);
-        e.getBlock().getWorld().dropItemNaturally(e.getBlock().getLocation(), item); marketChest = null; saveChest(); removeHologram();
+        e.getBlock().getWorld().dropItemNaturally(e.getBlock().getLocation(), item); marketChest = null; chestLocationUnresolved = false; saveChest(); removeHologram();
     }
 
     private double basePrice(Material m) {
@@ -484,17 +499,33 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
     }
     private void loadChest() {
         marketChest = null;
+        chestLocationUnresolved = false;
         String worldName = getConfig().getString("market-chest.world");
         if (worldName == null) return;
         World world = Bukkit.getWorld(worldName);
         if (world == null) {
+            chestLocationUnresolved = true;
             getLogger().warning("Saved AutoMarket chest world is not currently loaded: " + worldName);
             return;
         }
         marketChest = new Location(world, getConfig().getInt("market-chest.x"),
                 getConfig().getInt("market-chest.y"), getConfig().getInt("market-chest.z"));
     }
-    private void saveChest() { if (marketChest == null) { getConfig().set("market-chest", null); } else { getConfig().set("market-chest.world", marketChest.getWorld().getName()); getConfig().set("market-chest.x", marketChest.getBlockX()); getConfig().set("market-chest.y", marketChest.getBlockY()); getConfig().set("market-chest.z", marketChest.getBlockZ()); } saveConfig(); }
+    private void saveChest() {
+        if (marketChest == null && chestLocationUnresolved) {
+            saveConfig();
+            return;
+        }
+        if (marketChest == null) {
+            getConfig().set("market-chest", null);
+        } else {
+            getConfig().set("market-chest.world", marketChest.getWorld().getName());
+            getConfig().set("market-chest.x", marketChest.getBlockX());
+            getConfig().set("market-chest.y", marketChest.getBlockY());
+            getConfig().set("market-chest.z", marketChest.getBlockZ());
+        }
+        saveConfig();
+    }
     private void recreateHologram() {
         removeHologram();
         if (marketChest == null) return;
