@@ -122,15 +122,33 @@ final class PhoenixCratesMarket {
         return material == null ? null : new ItemStack(material);
     }
 
-    @SuppressWarnings("unchecked")
     private Map<String, Object> toMap(Object value) {
-        if (value instanceof ConfigurationSection section) return new LinkedHashMap<>(section.getValues(false));
+        if (value instanceof ConfigurationSection section) {
+            Map<String, Object> result = new LinkedHashMap<>();
+            section.getValues(false).forEach((k, v) -> result.put(k, deepValue(v)));
+            return result;
+        }
         if (value instanceof Map<?, ?> map) {
             Map<String, Object> result = new LinkedHashMap<>();
-            map.forEach((k, v) -> result.put(String.valueOf(k), v));
+            map.forEach((k, v) -> result.put(String.valueOf(k), deepValue(v)));
             return result;
         }
         return null;
+    }
+
+    private Object deepValue(Object value) {
+        if (value instanceof ConfigurationSection section) return toMap(section);
+        if (value instanceof Map<?, ?> map) {
+            Map<String, Object> result = new LinkedHashMap<>();
+            map.forEach((k, v) -> result.put(String.valueOf(k), deepValue(v)));
+            return result;
+        }
+        if (value instanceof List<?> list) {
+            List<Object> result = new ArrayList<>();
+            for (Object entry : list) result.add(deepValue(entry));
+            return result;
+        }
+        return value;
     }
 
     private ItemStack deserializeModernItem(Map<String, Object> serialized) {
