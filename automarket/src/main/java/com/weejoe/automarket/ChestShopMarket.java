@@ -32,6 +32,7 @@ final class ChestShopMarket implements Listener {
     private static final Pattern BUY_PRICE = Pattern.compile("(?i)\\bB\\s*[:=]?\\s*([£$€]?\\s*[0-9][0-9,]*(?:\\.[0-9]+)?)");
     private final AutoMarketPlugin plugin;
     private final Map<String, ShopObservation> shops = new HashMap<>();
+    private final Map<Material, Map<String, ShopObservation>> shopsByMaterial = new EnumMap<>(Material.class);
     private final Map<Material, Double> medianBuyPriceByMaterial = new EnumMap<>(Material.class);
     private Plugin chestShopPlugin;
 
@@ -76,7 +77,7 @@ final class ChestShopMarket implements Listener {
     private void removeEventSign(Event event) {
         Sign sign = invokeSign(event, "getSign");
         if (sign != null) {
-            ShopObservation removed = shops.remove(key(sign.getLocation()));
+            ShopObservation removed = removeShop(key(sign.getLocation()));
             if (removed != null) rebuildPriceCache(removed.material);
         }
     }
@@ -109,7 +110,7 @@ final class ChestShopMarket implements Listener {
         for (World world : Bukkit.getWorlds()) {
             for (org.bukkit.Chunk chunk : world.getLoadedChunks()) scanChunk(chunk, dirtyMaterials);
         }
-        dirtyMaterials.forEach(this::rebuildPriceCache);
+        rebuildPriceCache();
         plugin.getLogger().info("ChestShop market scan complete: " + shops.size() + " known shops.");
     }
 
@@ -129,13 +130,14 @@ final class ChestShopMarket implements Listener {
         Set<Material> dirty = EnumSet.noneOf(Material.class);
         if (location == null || location.getWorld() == null) return dirty;
         String shopKey = key(location);
-        ShopObservation previous = shops.remove(shopKey);
+        ShopObservation previous = removeShop(shopKey);
         if (previous != null) dirty.add(previous.material);
         BlockState state = location.getBlock().getState();
         if (state instanceof Sign sign) {
             ShopObservation observation = parseSign(sign);
             if (observation != null) {
                 shops.put(shopKey, observation);
+                shopsByMaterial.computeIfAbsent(observation.material, ignored -> new HashMap<>()).put(shopKey, observation);
                 dirty.add(observation.material);
             }
         }
@@ -216,10 +218,23 @@ final class ChestShopMarket implements Listener {
         return shops.size();
     }
 
+    private ShopObservation removeShop(String shopKey) {
+        ShopObservation removed = shops.remove(shopKey);
+        if (removed != null) {
+            Map<String, ShopObservation> byMaterial = shopsByMaterial.get(removed.material);
+            if (byMaterial != null) {
+                byMaterial.remove(shopKey);
+                if (byMaterial.isEmpty()) shopsByMaterial.remove(removed.material);
+            }
+        }
+        return removed;
+    }
+
     private void rebuildPriceCache(Material material) {
         List<Double> observations = new ArrayList<>();
-        for (ShopObservation shop : shops.values()) {
-            if (shop.material == material && shop.buyPricePerItem > 0 && Double.isFinite(shop.buyPricePerItem))
+        Map<String, ShopObservation> materialShops = shopsByMaterial.get(material);
+        if (materialShops != null) for (ShopObservation shop : materialShops.values()) {
+            if (shop.buyPricePerItem > 0 && Double.isFinite(shop.buyPricePerItem))
                 observations.add(shop.buyPricePerItem);
         }
         if (observations.isEmpty()) {
@@ -235,10 +250,8 @@ final class ChestShopMarket implements Listener {
     }
 
     private void rebuildPriceCache() {
-        Set<Material> materials = EnumSet.noneOf(Material.class);
-        shops.values().forEach(shop -> materials.add(shop.material));
         medianBuyPriceByMaterial.clear();
-        materials.forEach(this::rebuildPriceCache);
+        shopsByMaterial.keySet().forEach(this::rebuildPriceCache);
     }
 
     double adjustedPrice(Material material, double basePrice, double currentPrice) {
