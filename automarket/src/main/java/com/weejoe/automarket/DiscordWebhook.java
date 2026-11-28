@@ -158,7 +158,6 @@ final class DiscordWebhook {
         pendingRequests.clear();
         pendingCount.set(0);
     }
-    }
 
     private int colorFor(String title) {
         String t = title.toLowerCase(Locale.ROOT);
