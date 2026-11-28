@@ -39,6 +39,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
     private static final long RECOVERY_INTERVAL_TICKS = 20L * 60L * 5L;
     private static final double RECOVERY_STEP = 0.015;
     private Economy economy;
+    private DiscordWebhook discord;
     private PhoenixCratesMarket phoenixMarket;
     private ChestShopMarket chestShopMarket;
     private NamespacedKey controlKey, chestKey;
@@ -49,6 +50,8 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
     private final List<UUID> hologramIds = new ArrayList<>();
 
     @Override public void onEnable() {
+        saveDefaultConfig();
+        discord = new DiscordWebhook(this);
         controlKey = new NamespacedKey(this, "control");
         chestKey = new NamespacedKey(this, "market_chest");
         if (!setupEconomy()) {
@@ -72,6 +75,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
         if (marketChest != null) recreateHologram();
         Bukkit.getScheduler().runTaskTimer(this, this::recoverPrices, RECOVERY_INTERVAL_TICKS, RECOVERY_INTERVAL_TICKS);
         getLogger().info("AutoMarket enabled. /automarket; admin: /automarket givechest");
+        discord.send("Plugin started", "AutoMarket 0.2.0 is online.");
     }
 
     @Override public void onDisable() {
@@ -88,6 +92,15 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
     }
 
     @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (args.length > 0 && args[0].equalsIgnoreCase("webhook")) {
+            if (!sender.hasPermission("automarket.admin")) { sender.sendMessage(ChatColor.RED + "No permission."); return true; }
+            if (args.length > 1 && args[1].equalsIgnoreCase("test")) {
+                if (!discord.configured()) { sender.sendMessage(ChatColor.RED + "Set discord.webhook-url in plugins/AutoMarket/config.yml first."); return true; }
+                discord.send("Webhook test", "Discord notifications are connected.");
+                sender.sendMessage(ChatColor.GREEN + "Webhook test queued. Check your Discord channel."); return true;
+            }
+            sender.sendMessage(ChatColor.YELLOW + "Usage: /automarket webhook test"); return true;
+        }
         if (args.length > 0 && args[0].equalsIgnoreCase("givechest")) {
             if (!sender.hasPermission("automarket.admin")) { sender.sendMessage(ChatColor.RED + "No permission."); return true; }
             if (!(sender instanceof Player p)) { sender.sendMessage("Run this command in-game."); return true; }
@@ -195,9 +208,18 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
                 payout += unitPrice(item) * item.getAmount();
                 if (cratePrice <= 0.0) quantities.merge(item.getType(), item.getAmount(), Integer::sum);
             }
-            if (payout <= 0) { p.sendMessage(ChatColor.YELLOW + "Nothing sellable in the chest menu."); return; }
+            if (payout <= 0) {
+                p.sendMessage(ChatColor.YELLOW + "Nothing sellable in the chest menu.");
+                for (ItemStack item : unsold) {
+                    if (item.hasItemMeta() && (item.getItemMeta().hasDisplayName() || item.getItemMeta().hasEnchants()) && phoenixMarket != null) {
+                        String label = item.getItemMeta().hasDisplayName() ? item.getItemMeta().getDisplayName() : item.getType().name();
+                        discord.sendRateLimited("Crate/custom item not matched", "Item: " + ChatColor.stripColor(label) + "\nMaterial: " + item.getType().name() + "\nPreview: £0. Item returned; reward fingerprint did not match.", "crate-mismatch-" + item.getType().name() + "-" + label, 600000L);
+                    }
+                }
+                return;
+            }
             var response = economy.depositPlayer(p, payout);
-            if (response == null || !response.transactionSuccess()) { p.sendMessage(ChatColor.RED + "Payment failed; your items have been kept."); return; }
+            if (response == null || !response.transactionSuccess()) { p.sendMessage(ChatColor.RED + "Payment failed; your items have been kept."); discord.send("Economy payment failed", "Sale payout was rejected by the economy provider. Items were kept."); return; }
             for (int slot = 0; slot < MARKET_MIN_SLOTS; slot++) inv.setItem(slot, null);
             unsold.forEach(it -> giveOrDrop(p, it));
             quantities.forEach(this::applySupplyPressure); saveMarket(); refreshSellButton(inv);
@@ -263,11 +285,34 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
         return chestShopMarket == null ? current : chestShopMarket.adjustedPrice(m, base, current);
     }
     private void applySupplyPressure(Material m, int amount) {
+        double oldPrice = price(m);
         double now = market.getOrDefault(m, 1.0);
         double drop = Math.min(0.18, Math.log1p(amount) * 0.012); // capped at 18% per transaction
         market.put(m, Math.max(MIN_MULTIPLIER, now * (1.0 - drop)));
+        reportPriceChange(m, oldPrice, price(m), "Supply increased after a sale of " + amount + " items");
     }
-    private void recoverPrices() { boolean changed = false; for (Material m : new ArrayList<>(market.keySet())) { double v = market.get(m); if (v < 1.0) { market.put(m, Math.min(1.0, v + RECOVERY_STEP)); changed = true; } } if (changed) saveMarket(); }
+    private void reportPriceChange(Material m, double oldPrice, double newPrice, String reason) {
+        if (oldPrice <= 0 || newPrice <= 0 || Math.abs(newPrice - oldPrice) < 0.000001) return;
+        double change = Math.abs((newPrice - oldPrice) / oldPrice) * 100.0;
+        if (change < getConfig().getDouble("discord.price-alert-percent", 5.0)) return;
+        String direction = newPrice > oldPrice ? "Price upgrade" : "Price downgrade";
+        String msg = m.name() + ": " + economy.format(oldPrice) + " → " + economy.format(newPrice)
+                + " (" + String.format(Locale.US, "%.1f", change) + "%)\nReason: " + reason;
+        discord.sendRateLimited(direction, msg, "price-" + m.name(), 600000L);
+    }
+    private void recoverPrices() {
+        boolean changed = false;
+        for (Material m : new ArrayList<>(market.keySet())) {
+            double v = market.get(m);
+            if (v < 1.0) {
+                double oldPrice = price(m);
+                market.put(m, Math.min(1.0, v + RECOVERY_STEP));
+                reportPriceChange(m, oldPrice, price(m), "Market recovery");
+                changed = true;
+            }
+        }
+        if (changed) saveMarket();
+    }
 
     private void loadMarket() { if (!getDataFolder().exists()) getDataFolder().mkdirs(); for (String key : getConfig().getKeys(false)) { Material m = Material.matchMaterial(key); if (m != null) market.put(m, Math.max(MIN_MULTIPLIER, Math.min(MAX_MULTIPLIER, getConfig().getDouble(key, 1.0)))); } }
     private void saveMarket() { var c = getConfig(); for (String key : new ArrayList<>(c.getKeys(false))) { if (Material.matchMaterial(key) != null) c.set(key, null); } market.forEach((m,v) -> c.set(m.name(), v)); saveConfig(); }
