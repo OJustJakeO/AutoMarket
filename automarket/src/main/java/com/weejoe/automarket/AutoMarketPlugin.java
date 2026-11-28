@@ -77,8 +77,8 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
         if (Bukkit.getPluginManager().getPlugin("ChestShop") != null) {
             chestShopMarket = new ChestShopMarket(this);
             chestShopMarket.start();
-            // Scan tile entities in already-loaded chunks; never force-load the whole world.
-            Bukkit.getScheduler().runTaskTimer(this, chestShopMarket::scanLoadedChunks, 20L * 60L * 5L, 20L * 60L * 5L);
+            // Initial loaded-chunk scan plus chunk-load and ChestShop events keep the index current.
+            // Avoid periodic full-world scans on the main thread.
         }
         if (marketChest != null) recreateHologram();
         Bukkit.getScheduler().runTaskTimer(this, this::recoverPrices, RECOVERY_INTERVAL_TICKS, RECOVERY_INTERVAL_TICKS);
