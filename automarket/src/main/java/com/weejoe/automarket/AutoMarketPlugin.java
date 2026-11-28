@@ -36,7 +36,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import java.util.*;
 
 public final class AutoMarketPlugin extends JavaPlugin implements Listener {
-    private static final int SELL_SLOT = 49, CANCEL_SLOT = 53;
+    private static final int SELL_SLOT = 49, CANCEL_SLOT = 51;
     private static final int MARKET_MIN_SLOTS = 45;
     private static final double MIN_MULTIPLIER = 0.10, MAX_MULTIPLIER = 2.50;
     private static final long RECOVERY_INTERVAL_TICKS = 20L * 60L * 5L;
@@ -83,7 +83,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
         if (marketChest != null) recreateHologram();
         Bukkit.getScheduler().runTaskTimer(this, this::recoverPrices, RECOVERY_INTERVAL_TICKS, RECOVERY_INTERVAL_TICKS);
         getLogger().info("AutoMarket enabled. /automarket; admin: /automarket givechest");
-        discord.send("Plugin started", "AutoMarket 0.2.1 is online.");
+        discord.send("Plugin started", "Version: " + getDescription().getVersion() + "\nStatus: Online");
     }
 
     @Override public void onDisable() {
@@ -141,10 +141,17 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
     }
 
     private void openSellMenu(Player player) {
-        Inventory inv = Bukkit.createInventory(player, 54, ChatColor.DARK_GREEN + "Spawn Sell - AutoMarket");
-        inv.setItem(SELL_SLOT, button(Material.LIME_STAINED_GLASS_PANE, ChatColor.GREEN + "Sell items", "sell"));
-        inv.setItem(CANCEL_SLOT, button(Material.RED_STAINED_GLASS_PANE, ChatColor.RED + "Cancel / return items", "cancel"));
-        sessions.put(player.getUniqueId(), inv); player.openInventory(inv); refreshSellButton(inv);
+        Inventory inv = Bukkit.createInventory(player, 54, ChatColor.DARK_PURPLE + "✦ " + ChatColor.LIGHT_PURPLE + "AUTO MARKET " + ChatColor.DARK_PURPLE + "✦");
+        ItemStack filler = new ItemStack(Material.PURPLE_STAINED_GLASS_PANE);
+        ItemMeta fillerMeta = filler.getItemMeta();
+        fillerMeta.setDisplayName(ChatColor.DARK_PURPLE + " ");
+        filler.setItemMeta(fillerMeta);
+        for (int slot = 45; slot < 54; slot++) inv.setItem(slot, filler.clone());
+        inv.setItem(SELL_SLOT, button(Material.EMERALD_BLOCK, ChatColor.GREEN + "✦ SELL ITEMS ✦", "sell"));
+        inv.setItem(CANCEL_SLOT, button(Material.BARRIER, ChatColor.RED + "✖ CANCEL & RETURN", "cancel"));
+        sessions.put(player.getUniqueId(), inv);
+        player.openInventory(inv);
+        refreshSellButton(inv);
     }
 
     private ItemStack button(Material material, String name, String action) {
@@ -163,8 +170,17 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
                     if (sellable(content)) total += unitPrice(content) * content.getAmount();
             } else if (sellable(it)) total += unitPrice(it) * it.getAmount();
         }
-        ItemStack b = button(Material.LIME_STAINED_GLASS_PANE, ChatColor.GREEN + "Sell for " + economy.format(total), "sell");
-        ItemMeta meta = b.getItemMeta(); meta.setLore(List.of(ChatColor.GRAY + "Global dynamic prices", ChatColor.GRAY + "Large sales lower demand price")); b.setItemMeta(meta); inv.setItem(SELL_SLOT, b);
+        ItemStack b = button(Material.EMERALD_BLOCK, ChatColor.GREEN + "✦ SELL ITEMS ✦", "sell");
+        ItemMeta meta = b.getItemMeta();
+        meta.setLore(List.of(
+                ChatColor.GOLD + "Estimated payout",
+                ChatColor.WHITE + economy.format(total),
+                ChatColor.GRAY + " ",
+                ChatColor.GRAY + "Dynamic market prices",
+                ChatColor.GRAY + "Bulk sales affect supply"
+        ));
+        b.setItemMeta(meta);
+        inv.setItem(SELL_SLOT, b);
     }
 
     @EventHandler public void onClick(InventoryClickEvent e) {
