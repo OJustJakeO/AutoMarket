@@ -3,7 +3,7 @@ version: 0.2.0
 author: WeeJoe
 main: com.weejoe.automarket.AutoMarketPlugin
 api-version: '26.3'
-softdepend: [Vault, Essentials, EssentialsX]
+softdepend: [Vault, Essentials, EssentialsX, PhoenixCrates]
 commands:
   automarket:
     description: Opens AutoMarket or runs an admin market command
