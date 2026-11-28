@@ -70,17 +70,14 @@ final class ChestShopMarket implements Listener {
     private void refreshEventSign(Event event) {
         Sign sign = invokeSign(event, "getSign");
         if (sign == null) return;
-        Bukkit.getScheduler().runTask(plugin, () -> {
-            updateSign(sign.getLocation());
-            rebuildPriceCache();
-        });
+        Bukkit.getScheduler().runTask(plugin, () -> updateSign(sign.getLocation()).forEach(this::rebuildPriceCache));
     }
 
     private void removeEventSign(Event event) {
         Sign sign = invokeSign(event, "getSign");
         if (sign != null) {
-            shops.remove(key(sign.getLocation()));
-            rebuildPriceCache();
+            ShopObservation removed = shops.remove(key(sign.getLocation()));
+            if (removed != null) rebuildPriceCache(removed.material);
         }
     }
 
@@ -95,46 +92,54 @@ final class ChestShopMarket implements Listener {
 
     @org.bukkit.event.EventHandler
     public void onChunkLoad(ChunkLoadEvent event) {
-        Bukkit.getScheduler().runTask(plugin, () -> {
-            scanChunk(event.getChunk());
-            rebuildPriceCache();
-        });
+        Bukkit.getScheduler().runTask(plugin, () -> scanChunk(event.getChunk()));
     }
 
     @org.bukkit.event.EventHandler
     public void onBlockBreak(BlockBreakEvent event) {
         BlockState state = event.getBlock().getState();
         if (state instanceof Sign sign) {
-            shops.remove(key(sign.getLocation()));
-            rebuildPriceCache();
+            ShopObservation removed = shops.remove(key(sign.getLocation()));
+            if (removed != null) rebuildPriceCache(removed.material);
         }
     }
 
     void scanLoadedChunks() {
+        Set<Material> dirtyMaterials = EnumSet.noneOf(Material.class);
         for (World world : Bukkit.getWorlds()) {
-            for (org.bukkit.Chunk chunk : world.getLoadedChunks()) scanChunk(chunk);
+            for (org.bukkit.Chunk chunk : world.getLoadedChunks()) scanChunk(chunk, dirtyMaterials);
         }
-        rebuildPriceCache();
+        dirtyMaterials.forEach(this::rebuildPriceCache);
         plugin.getLogger().info("ChestShop market scan complete: " + shops.size() + " known shops.");
     }
 
     private void scanChunk(org.bukkit.Chunk chunk) {
+        Set<Material> dirtyMaterials = EnumSet.noneOf(Material.class);
+        scanChunk(chunk, dirtyMaterials);
+        dirtyMaterials.forEach(this::rebuildPriceCache);
+    }
+
+    private void scanChunk(org.bukkit.Chunk chunk, Set<Material> dirtyMaterials) {
         for (BlockState state : chunk.getTileEntities()) {
-            if (state instanceof Sign sign) updateSign(sign.getLocation());
+            if (state instanceof Sign sign) dirtyMaterials.addAll(updateSign(sign.getLocation()));
         }
     }
 
-    private void updateSign(org.bukkit.Location location) {
-        if (location == null || location.getWorld() == null) return;
-        BlockState state = location.getBlock().getState();
+    private Set<Material> updateSign(org.bukkit.Location location) {
+        Set<Material> dirty = EnumSet.noneOf(Material.class);
+        if (location == null || location.getWorld() == null) return dirty;
         String shopKey = key(location);
-        if (!(state instanceof Sign sign)) {
-            shops.remove(shopKey);
-            return;
+        ShopObservation previous = shops.remove(shopKey);
+        if (previous != null) dirty.add(previous.material);
+        BlockState state = location.getBlock().getState();
+        if (state instanceof Sign sign) {
+            ShopObservation observation = parseSign(sign);
+            if (observation != null) {
+                shops.put(shopKey, observation);
+                dirty.add(observation.material);
+            }
         }
-        ShopObservation observation = parseSign(sign);
-        if (observation == null) shops.remove(shopKey);
-        else shops.put(shopKey, observation);
+        return dirty;
     }
 
     private ShopObservation parseSign(Sign sign) {
@@ -211,21 +216,29 @@ final class ChestShopMarket implements Listener {
         return shops.size();
     }
 
-    private void rebuildPriceCache() {
-        Map<Material, List<Double>> grouped = new EnumMap<>(Material.class);
+    private void rebuildPriceCache(Material material) {
+        List<Double> observations = new ArrayList<>();
         for (ShopObservation shop : shops.values()) {
-            if (shop.buyPricePerItem > 0 && Double.isFinite(shop.buyPricePerItem))
-                grouped.computeIfAbsent(shop.material, ignored -> new ArrayList<>()).add(shop.buyPricePerItem);
+            if (shop.material == material && shop.buyPricePerItem > 0 && Double.isFinite(shop.buyPricePerItem))
+                observations.add(shop.buyPricePerItem);
         }
+        if (observations.isEmpty()) {
+            medianBuyPriceByMaterial.remove(material);
+            return;
+        }
+        observations.sort(Double::compareTo);
+        int middle = observations.size() / 2;
+        double median = observations.size() % 2 == 1
+                ? observations.get(middle)
+                : (observations.get(middle - 1) + observations.get(middle)) / 2.0;
+        medianBuyPriceByMaterial.put(material, median);
+    }
+
+    private void rebuildPriceCache() {
+        Set<Material> materials = EnumSet.noneOf(Material.class);
+        shops.values().forEach(shop -> materials.add(shop.material));
         medianBuyPriceByMaterial.clear();
-        grouped.forEach((material, observations) -> {
-            observations.sort(Double::compareTo);
-            int middle = observations.size() / 2;
-            double median = observations.size() % 2 == 1
-                    ? observations.get(middle)
-                    : (observations.get(middle - 1) + observations.get(middle)) / 2.0;
-            medianBuyPriceByMaterial.put(material, median);
-        });
+        materials.forEach(this::rebuildPriceCache);
     }
 
     double adjustedPrice(Material material, double basePrice, double currentPrice) {
