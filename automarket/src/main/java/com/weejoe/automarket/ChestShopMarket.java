@@ -48,7 +48,7 @@ final class ChestShopMarket implements Listener {
         registerChestShopEvent("com.Acrobot.ChestShop.Events.ShopEditedEvent", this::refreshEventSign);
         registerChestShopEvent("com.Acrobot.ChestShop.Events.ShopDestroyedEvent", this::removeEventSign);
         scanLoadedChunks();
-        plugin.getLogger().info("ChestShop market observer enabled; indexed " + shops.size() + " shops in loaded chunks.");
+        plugin.getLogger().info("ChestShop market observer enabled; indexing loaded chunks in small batches.");
     }
 
     private void registerChestShopEvent(String className, java.util.function.Consumer<Event> handler) {
@@ -105,11 +105,24 @@ final class ChestShopMarket implements Listener {
     }
 
     void scanLoadedChunks() {
-        for (World world : Bukkit.getWorlds()) {
-            for (org.bukkit.Chunk chunk : world.getLoadedChunks()) scanChunk(chunk, null);
+        List<org.bukkit.Chunk> loadedChunks = new ArrayList<>();
+        for (World world : Bukkit.getWorlds())
+            Collections.addAll(loadedChunks, world.getLoadedChunks());
+        scanLoadedChunksBatch(loadedChunks, 0);
+    }
+
+    private void scanLoadedChunksBatch(List<org.bukkit.Chunk> chunks, int startIndex) {
+        int endIndex = Math.min(startIndex + 12, chunks.size());
+        for (int i = startIndex; i < endIndex; i++) {
+            org.bukkit.Chunk chunk = chunks.get(i);
+            if (chunk.isLoaded()) scanChunk(chunk, null);
         }
-        rebuildPriceCache();
-        plugin.getLogger().info("ChestShop market scan complete: " + shops.size() + " known shops.");
+        if (endIndex < chunks.size()) {
+            Bukkit.getScheduler().runTask(plugin, () -> scanLoadedChunksBatch(chunks, endIndex));
+        } else {
+            rebuildPriceCache();
+            plugin.getLogger().info("ChestShop market scan complete: " + shops.size() + " known shops.");
+        }
     }
 
     private void scanChunk(org.bukkit.Chunk chunk) {
