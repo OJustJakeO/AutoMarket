@@ -1,0 +1,7 @@
+# AutoMarket configuration
+# Keep your Discord webhook URL private. Never post it in chat or commit it to GitHub.
+discord:
+  enabled: false
+  webhook-url: ""
+  # Send price movement notifications only for changes of at least this percentage.
+  price-alert-percent: 5.0
