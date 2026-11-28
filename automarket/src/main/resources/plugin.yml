@@ -7,7 +7,7 @@ softdepend: [Vault, Essentials, EssentialsX, PhoenixCrates, ChestShop]
 commands:
   automarket:
     description: Opens AutoMarket or runs an admin market command
-    usage: /automarket [givechest|price <material>|market|reload|reset]
+    usage: /automarket [givechest|price <material>|market|reload|reset|webhook test]
     permission: automarket.use
 permissions:
   automarket.use:
