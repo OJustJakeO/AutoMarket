@@ -40,6 +40,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
     private static final double RECOVERY_STEP = 0.015;
     private Economy economy;
     private PhoenixCratesMarket phoenixMarket;
+    private ChestShopMarket chestShopMarket;
     private NamespacedKey controlKey, chestKey;
     private final Map<UUID, Inventory> sessions = new HashMap<>();
     private final Set<UUID> processing = new HashSet<>();
@@ -61,6 +62,12 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
             phoenixMarket.refresh();
             // Re-read live crate files periodically so reward edits are picked up without a code update.
             Bukkit.getScheduler().runTaskTimer(this, phoenixMarket::refresh, 20L * 60L, 20L * 60L);
+        }
+        if (Bukkit.getPluginManager().getPlugin("ChestShop") != null) {
+            chestShopMarket = new ChestShopMarket(this);
+            chestShopMarket.start();
+            // Scan tile entities in already-loaded chunks; never force-load the whole world.
+            Bukkit.getScheduler().runTaskTimer(this, chestShopMarket::scanLoadedChunks, 20L * 60L * 5L, 20L * 60L * 5L);
         }
         if (marketChest != null) recreateHologram();
         Bukkit.getScheduler().runTaskTimer(this, this::recoverPrices, RECOVERY_INTERVAL_TICKS, RECOVERY_INTERVAL_TICKS);
@@ -97,6 +104,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
         }
         if (args.length > 0 && args[0].equalsIgnoreCase("market")) {
             sender.sendMessage(ChatColor.GREEN + "AutoMarket prices recover gradually and respond to global sales.");
+            if (chestShopMarket != null) sender.sendMessage(ChatColor.GRAY + "ChestShop prices observed: " + chestShopMarket.getShopCount());
             market.entrySet().stream().sorted(Map.Entry.comparingByValue()).limit(10).forEach(e -> sender.sendMessage(ChatColor.GRAY + e.getKey().name() + ": " + economy.format(price(e.getKey())))); return true;
         }
         if (args.length > 0 && args[0].equalsIgnoreCase("reset")) {
@@ -248,7 +256,12 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
         if (m.getMaxStackSize() == 1) return 1.5;
         return 0.25;
     }
-    private double price(Material m) { double base = basePrice(m); if (base <= 0) return 0; return base * Math.max(MIN_MULTIPLIER, Math.min(MAX_MULTIPLIER, market.getOrDefault(m, 1.0))); }
+    private double price(Material m) {
+        double base = basePrice(m);
+        if (base <= 0) return 0;
+        double current = base * Math.max(MIN_MULTIPLIER, Math.min(MAX_MULTIPLIER, market.getOrDefault(m, 1.0)));
+        return chestShopMarket == null ? current : chestShopMarket.adjustedPrice(m, base, current);
+    }
     private void applySupplyPressure(Material m, int amount) {
         double now = market.getOrDefault(m, 1.0);
         double drop = Math.min(0.18, Math.log1p(amount) * 0.012); // capped at 18% per transaction
