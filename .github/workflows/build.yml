@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -35,3 +35,18 @@ jobs:
           name: AutoMarket-0.2.1-build-${{ github.run_number }}
           path: automarket/build/libs/AutoMarket-0.2.1-build*.jar
           if-no-files-found: error
+
+      - name: Publish direct JAR download
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          JAR_FILE="$(find automarket/build/libs -maxdepth 1 -name 'AutoMarket-0.2.1-build*.jar' -print -quit)"
+          test -n "$JAR_FILE"
+          TAG="automarket-build-${RUN_NUMBER}"
+          gh release create "$TAG" "$JAR_FILE" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "AutoMarket 0.2.1 build #${RUN_NUMBER}" \
+            --notes "Automated AutoMarket build. Download the JAR asset directly; no ZIP extraction required." \
+            --prerelease \
+            --target "$GITHUB_SHA"
