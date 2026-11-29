@@ -320,12 +320,14 @@ public final class NpcShopManager implements Listener {
         double baseMultiplier = plugin.getConfig().getDouble("npc-shop.base-price-multiplier", 2.0);
         if (!Double.isFinite(baseMultiplier) || baseMultiplier <= 0) baseMultiplier = 2.0;
         double fallbackBase = sellPrice * baseMultiplier;
+        if (!Double.isFinite(fallbackBase) || fallbackBase <= 0) fallbackBase = sellPrice * 2.0;
         double configuredBase = plugin.getConfig().getDouble("npc-shop.prices." + material.name(), fallbackBase);
         double base = configuredBase > 0 && Double.isFinite(configuredBase) ? configuredBase : fallbackBase;
         double configuredMargin = plugin.getConfig().getDouble("npc-shop.minimum-sell-margin", 1.15);
-        double minimumMargin = Double.isFinite(configuredMargin) ? Math.max(1.0, configuredMargin) : 1.15;
+        double minimumMargin = Double.isFinite(configuredMargin) ? Math.max(1.0, Math.min(100.0, configuredMargin)) : 1.15;
         Profile profile = profile(playerId, material);
-        return Math.max(sellPrice * minimumMargin, base * cooledMultiplier(profile, System.currentTimeMillis()));
+        double price = Math.max(sellPrice * minimumMargin, base * cooledMultiplier(profile, System.currentTimeMillis()));
+        return Double.isFinite(price) && price > 0 ? price : 0.0;
     }
 
     private void increaseProfile(UUID playerId, Material material, int amount) {
