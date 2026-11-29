@@ -10,8 +10,10 @@ import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Villager;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
@@ -136,6 +138,20 @@ public final class NpcShopManager implements Listener {
                     "Failed to spawn AutoMarket " + type + " trader for " + player.getName(), ex);
         }
         return true;
+    }
+
+    // WorldGuard may cancel a plugin-created villager in a protected region.
+    // Only uncancel the CUSTOM spawn of our own tagged trader; natural mob spawns
+    // and every unrelated entity remain subject to the region's mob-spawning flag.
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
+    public void onTaggedTraderSpawn(CreatureSpawnEvent event) {
+        if (event.getSpawnReason() != CreatureSpawnEvent.SpawnReason.CUSTOM) return;
+        if (!(event.getEntity() instanceof Villager villager)) return;
+        if (!villager.getPersistentDataContainer().has(npcKey, PersistentDataType.STRING)) return;
+        if (event.isCancelled()) {
+            event.setCancelled(false);
+            plugin.getLogger().info("Allowed tagged AutoMarket trader spawn in protected region; natural mob spawning remains unchanged.");
+        }
     }
 
     @EventHandler
