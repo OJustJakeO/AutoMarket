@@ -7,12 +7,12 @@ softdepend: [Vault, Essentials, EssentialsX, PhoenixCrates, ChestShop]
 commands:
   automarket:
     description: Opens AutoMarket or runs an admin market command
-    usage: "/automarket [givechest|price <material>|market|history|set <material> <multiplier>|freeze|reload|reloadconfig|reset|webhook test]"
+    usage: "/automarket [givechest|price <material>|market|history|set <material> <multiplier>|freeze|villager <lumber|miner|farmer|blacksmith|fisherman|remove>|reload|reloadconfig|reset|webhook test]"
     permission: automarket.use
 permissions:
   automarket.use:
-    description: Use the AutoMarket selling menu
+    description: Use the AutoMarket selling menu and supply traders
     default: true
   automarket.admin:
-    description: Manage the AutoMarket spawn chest and market
+    description: Manage the AutoMarket spawn chest, supply villagers, and market
     default: op
