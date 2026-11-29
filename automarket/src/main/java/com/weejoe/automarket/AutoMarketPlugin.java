@@ -62,6 +62,8 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
     private final Map<Material, Double> market = new EnumMap<>(Material.class);
     private Location marketChest;
     private boolean chestLocationUnresolved;
+    private boolean marketLoaded;
+    private boolean chestLoaded;
     private org.bukkit.scheduler.BukkitTask marketSaveTask;
     private final List<UUID> hologramIds = new ArrayList<>();
     private boolean marketFrozen;
@@ -139,9 +141,9 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
         if (discord != null) discord.shutdown();
         if (marketSaveTask != null) marketSaveTask.cancel();
         marketSaveTask = null;
-        saveMarketNow();
+        if (marketLoaded) saveMarketNow();
         if (npcShop != null) npcShop.saveProfiles();
-        saveChest();
+        if (chestLoaded) saveChest();
         removeHologram();
     }
 
@@ -712,6 +714,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
             getConfig().set(key, null);
             migrated = true;
         }
+        marketLoaded = true;
         if (migrated) {
             saveConfig();
             saveMarketNow();
@@ -739,6 +742,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
         }
     }
     private void loadChest() {
+        chestLoaded = true;
         marketChest = null;
         chestLocationUnresolved = false;
         String worldName = getConfig().getString("market-chest.world");
