@@ -10,6 +10,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.ByteArrayInputStream;
+import java.io.StringReader;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -25,7 +26,7 @@ import java.time.Duration;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.zip.ZipEntry;
-import java.util.zip.ZipFile;
+import java.util.zip.ZipInputStream;
 
 final class AutoMarketUpdateChecker {
     private static final String REPOSITORY = "OJustJakeO/AutoMarket";
@@ -214,25 +215,24 @@ final class AutoMarketUpdateChecker {
     }
 
     private boolean validPluginJar(byte[] bytes, String expectedVersion) {
-        try (ZipFile zip = new ZipFile(writeValidationFile(bytes).toFile())) {
-            ZipEntry entry = zip.getEntry("plugin.yml");
-            if (entry == null) return false;
-            try (InputStream input = zip.getInputStream(entry)) {
-                YamlConfiguration descriptor = YamlConfiguration.loadConfiguration(
-                        new java.io.InputStreamReader(input, StandardCharsets.UTF_8));
-                return "AutoMarket".equalsIgnoreCase(descriptor.getString("name", ""))
-                        && expectedVersion.equals(normalizeVersion(descriptor.getString("version", "")));
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(bytes))) {
+            ZipEntry entry;
+            String descriptorText = null;
+            while ((entry = zip.getNextEntry()) != null) {
+                if ("plugin.yml".equals(entry.getName())) {
+                    descriptorText = new String(zip.readAllBytes(), StandardCharsets.UTF_8);
+                } else {
+                    zip.transferTo(java.io.OutputStream.nullOutputStream());
+                }
+                zip.closeEntry();
             }
+            if (descriptorText == null) return false;
+            YamlConfiguration descriptor = YamlConfiguration.loadConfiguration(new StringReader(descriptorText));
+            return "AutoMarket".equalsIgnoreCase(descriptor.getString("name", ""))
+                    && expectedVersion.equals(normalizeVersion(descriptor.getString("version", "")));
         } catch (Exception ex) {
             return false;
         }
-    }
-
-    private Path writeValidationFile(byte[] bytes) throws IOException {
-        Path temp = Files.createTempFile("automarket-validate-", ".jar");
-        Files.write(temp, bytes);
-        temp.toFile().deleteOnExit();
-        return temp;
     }
 
     private String normalizeVersion(String value) {
