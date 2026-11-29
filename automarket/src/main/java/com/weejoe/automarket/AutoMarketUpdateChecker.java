@@ -83,7 +83,7 @@ final class AutoMarketUpdateChecker {
                 plugin.getLogger().warning("Could not locate the currently loaded AutoMarket JAR; update not staged.");
                 return;
             }
-            File updateDirectory = Bukkit.getUpdateFolderFile();
+            File updateDirectory = new File(plugin.getDataFolder().getParentFile(), "update");
             if (!updateDirectory.exists() && !updateDirectory.mkdirs()) {
                 plugin.getLogger().warning("Could not create Paper's plugin update folder; update not staged.");
                 return;
@@ -139,26 +139,30 @@ final class AutoMarketUpdateChecker {
     }
 
     private JsonObject findNewestStableJar(JsonArray releases, String installedVersion) {
+        JsonObject newest = null;
+        String newestVersion = null;
+        String installed = normalizeVersion(installedVersion);
         for (JsonElement element : releases) {
             if (!element.isJsonObject()) continue;
             JsonObject release = element.getAsJsonObject();
             if (release.has("draft") && release.get("draft").getAsBoolean()) continue;
             if (release.has("prerelease") && release.get("prerelease").getAsBoolean()) continue;
             if (!release.has("tag_name") || !release.get("tag_name").isJsonPrimitive()) continue;
-            String tag = release.get("tag_name").getAsString();
             String version;
             try {
-                version = normalizeVersion(tag);
-                if (compareVersions(version, normalizeVersion(installedVersion)) <= 0) continue;
+                version = normalizeVersion(release.get("tag_name").getAsString());
+                if (compareVersions(version, installed) <= 0) continue;
             } catch (IllegalArgumentException ignored) {
                 continue;
             }
+            if (newestVersion != null && compareVersions(version, newestVersion) <= 0) continue;
             if (!release.has("assets") || !release.get("assets").isJsonArray()) continue;
             JsonObject selected = null;
             for (JsonElement assetElement : release.getAsJsonArray("assets")) {
                 if (!assetElement.isJsonObject()) continue;
                 JsonObject asset = assetElement.getAsJsonObject();
                 if (!asset.has("name") || !asset.has("size") || !asset.has("id")) continue;
+                if (asset.has("state") && !"uploaded".equalsIgnoreCase(asset.get("state").getAsString())) continue;
                 String name = asset.get("name").getAsString();
                 if (!name.toLowerCase(Locale.ROOT).endsWith(".jar")) continue;
                 if (name.toLowerCase(Locale.ROOT).contains("automarket")) {
@@ -169,10 +173,11 @@ final class AutoMarketUpdateChecker {
             }
             if (selected != null) {
                 release.add("selected_asset", selected);
-                return release;
+                newest = release;
+                newestVersion = version;
             }
         }
-        return null;
+        return newest;
     }
 
     private byte[] downloadAsset(JsonObject asset, String token) throws IOException, InterruptedException {
