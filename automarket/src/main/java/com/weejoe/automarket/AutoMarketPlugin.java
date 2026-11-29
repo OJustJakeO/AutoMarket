@@ -524,8 +524,32 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
         }
         if (marketChest != null) { e.setCancelled(true); e.getPlayer().sendMessage(ChatColor.RED + "There is already an AutoMarket selling chest. Break it first."); return; }
         if (e.getBlockPlaced().getType() != Material.CHEST) { e.setCancelled(true); return; }
-        marketChest = e.getBlockPlaced().getLocation(); chestLocationUnresolved = false; saveChest(); Bukkit.getScheduler().runTask(this, this::recreateHologram);
-        e.getPlayer().sendMessage(ChatColor.GREEN + "Spawn Sell chest placed. Hologram created.");
+        Block placed = e.getBlockPlaced();
+        if (placed.getRelative(1, 0, 0).getType() == Material.CHEST
+                || placed.getRelative(-1, 0, 0).getType() == Material.CHEST
+                || placed.getRelative(0, 0, 1).getType() == Material.CHEST
+                || placed.getRelative(0, 0, -1).getType() == Material.CHEST) {
+            e.setCancelled(true);
+            e.getPlayer().sendMessage(ChatColor.RED + "The AutoMarket selling chest must be a single chest, not a double chest.");
+            return;
+        }
+        Location placedLocation = placed.getLocation();
+        marketChest = placedLocation;
+        chestLocationUnresolved = false;
+        Bukkit.getScheduler().runTask(this, () -> {
+            if (e.isCancelled() || placedLocation.getBlock().getType() != Material.CHEST) {
+                if (marketChest != null && marketChest.equals(placedLocation)) {
+                    marketChest = null;
+                    saveChest();
+                }
+                return;
+            }
+            if (marketChest != null && marketChest.equals(placedLocation)) {
+                saveChest();
+                recreateHologram();
+                e.getPlayer().sendMessage(ChatColor.GREEN + "Spawn Sell chest placed. Hologram created.");
+            }
+        });
     }
 
     @EventHandler(priority = org.bukkit.event.EventPriority.HIGHEST, ignoreCancelled = true)
@@ -555,9 +579,25 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
     public void onBreak(BlockBreakEvent e) {
         if (marketChest == null || !e.getBlock().getLocation().equals(marketChest)) return;
         if (!e.getPlayer().hasPermission("automarket.admin")) { e.setCancelled(true); e.getPlayer().sendMessage(ChatColor.RED + "Only an AutoMarket admin can move the selling chest."); return; }
-        e.setDropItems(false); e.setExpToDrop(0); // the normal break flow removes the block
-        ItemStack item = new ItemStack(Material.CHEST); ItemMeta meta = item.getItemMeta(); meta.setDisplayName(ChatColor.GREEN + "Spawn Sell Chest"); meta.setLore(List.of(ChatColor.GRAY + "Place to recreate the spawn market.")); meta.getPersistentDataContainer().set(chestKey, PersistentDataType.BYTE, (byte)1); item.setItemMeta(meta);
-        e.getBlock().getWorld().dropItemNaturally(e.getBlock().getLocation(), item); marketChest = null; chestLocationUnresolved = false; saveChest(); removeHologram();
+        e.setDropItems(false); e.setExpToDrop(0);
+        Location brokenLocation = e.getBlock().getLocation();
+        Bukkit.getScheduler().runTask(this, () -> {
+            // Another protection plugin may cancel the break after this handler runs.
+            // Only unregister/drop the custom chest if the block was actually removed.
+            if (e.isCancelled() || brokenLocation.getBlock().getType() == Material.CHEST
+                    || marketChest == null || !marketChest.equals(brokenLocation)) return;
+            ItemStack item = new ItemStack(Material.CHEST);
+            ItemMeta meta = item.getItemMeta();
+            meta.setDisplayName(ChatColor.GREEN + "Spawn Sell Chest");
+            meta.setLore(List.of(ChatColor.GRAY + "Place to recreate the spawn market."));
+            meta.getPersistentDataContainer().set(chestKey, PersistentDataType.BYTE, (byte) 1);
+            item.setItemMeta(meta);
+            brokenLocation.getWorld().dropItemNaturally(brokenLocation, item);
+            marketChest = null;
+            chestLocationUnresolved = false;
+            saveChest();
+            removeHologram();
+        });
     }
 
     private double basePrice(Material m) {
