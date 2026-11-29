@@ -106,7 +106,8 @@ public final class NpcShopManager implements Listener {
         // if Bukkit/Paper rejects the spawn.
         org.bukkit.Location spawnLocation = player.getLocation().clone();
         try {
-            Villager villager = player.getWorld().spawn(spawnLocation, Villager.class, spawned -> {
+            Villager villager = player.getWorld().spawn(spawnLocation, Villager.class,
+                    CreatureSpawnEvent.SpawnReason.CUSTOM, false, spawned -> {
                 spawned.setRotation(spawnLocation.getYaw(), spawnLocation.getPitch());
                 spawned.setAI(false);
                 spawned.setAware(false);
@@ -143,7 +144,7 @@ public final class NpcShopManager implements Listener {
     // WorldGuard may cancel a plugin-created villager in a protected region.
     // Only uncancel the CUSTOM spawn of our own tagged trader after protection plugins
     // have checked it; natural mob spawns and unrelated entities remain protected.
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void onTaggedTraderSpawn(CreatureSpawnEvent event) {
         if (event.getSpawnReason() != CreatureSpawnEvent.SpawnReason.CUSTOM) return;
         if (!(event.getEntity() instanceof Villager villager)) return;
