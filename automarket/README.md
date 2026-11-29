@@ -8,6 +8,9 @@ AutoMarket is a Vault-backed, automatic player sell market with a single admin-p
 - `/automarket price <material>` - current unit price
 - `/automarket market` - brief market status
 - `/automarket reload` - reload saved market data
+- `/automarket history` - show your 10 most recent recorded sales
+- `/automarket set <material> <multiplier>` - admin sets a material's global price multiplier (clamped to configured bounds)
+- `/automarket freeze` - admin toggles market price movement on/off
 - `/automarket reset` - reset global market multipliers
 
 ## Permissions
@@ -28,6 +31,8 @@ AutoMarket is a Vault-backed, automatic player sell market with a single admin-p
 - Items with custom names, lore, enchantments, or plugin PDC are rejected unless they match a configured PhoenixCrates reward fingerprint. Containers are processed by their contents.
 - Market multipliers persist in `plugins/AutoMarket/market.yml`; the market chest location and Discord settings remain in `plugins/AutoMarket/config.yml`.
 - Market data saves are coalesced for two seconds after price changes to avoid repeated disk writes during bursts.
+- Player transaction history is appended asynchronously to `transaction-history.log` and `/automarket history` shows the player's latest 10 sales.
+- Admins can set a material multiplier and freeze/resume price movement; `market.min-multiplier` and `market.max-multiplier` in `config.yml` define the allowed multiplier range.
 
 ## Build
 Requires Java 25 and Gradle 8.14+ (or a compatible Gradle release). Run `gradle build`; output is `build/libs/AutoMarket-0.2.1-build<buildNumber>.jar`. GitHub Actions publishes the JAR directly as a release asset.
