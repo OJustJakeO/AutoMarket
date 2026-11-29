@@ -596,7 +596,9 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
         double stored = market.getOrDefault(m, 1.0);
         if (!Double.isFinite(stored) || stored <= 0) stored = 1.0;
         double current = base * Math.max(minMultiplier(), Math.min(maxMultiplier(), stored));
-        return chestShopMarket == null ? current : chestShopMarket.adjustedPrice(m, base, current);
+        if (!Double.isFinite(current) || current <= 0) return 0.0;
+        double adjusted = chestShopMarket == null ? current : chestShopMarket.adjustedPrice(m, base, current);
+        return Double.isFinite(adjusted) && adjusted > 0 ? adjusted : current;
     }
     private void applySupplyPressure(Material m, int amount) {
         if (marketFrozen) return;
@@ -608,7 +610,8 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
         reportPriceChange(m, oldPrice, price(m), "Supply increased after a sale of " + amount + " items");
     }
     private void reportPriceChange(Material m, double oldPrice, double newPrice, String reason) {
-        if (oldPrice <= 0 || newPrice <= 0 || Math.abs(newPrice - oldPrice) < 0.000001) return;
+        if (!Double.isFinite(oldPrice) || !Double.isFinite(newPrice)
+                || oldPrice <= 0 || newPrice <= 0 || Math.abs(newPrice - oldPrice) < 0.000001) return;
         double change = Math.abs((newPrice - oldPrice) / oldPrice) * 100.0;
         if (change < getConfig().getDouble("discord.price-alert-percent", 5.0)) return;
         String direction = newPrice > oldPrice ? "Price upgrade" : "Price downgrade";
@@ -738,9 +741,14 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
         hologramIds.clear();
         if (marketChest != null && marketChest.getWorld() != null
                 && marketChest.getWorld().isChunkLoaded(marketChest.getBlockX() >> 4, marketChest.getBlockZ() >> 4)) {
-            for (Entity e : marketChest.getWorld().getNearbyEntities(marketChest.clone().add(0.5, 1.5, 0.5), 0.8, 1.5, 0.8))
-                if (e instanceof ArmorStand a && a.isMarker() && a.isCustomNameVisible()
-                        && a.getPersistentDataContainer().has(hologramKey, PersistentDataType.BYTE)) a.remove();
+            for (Entity e : marketChest.getWorld().getNearbyEntities(marketChest.clone().add(0.5, 1.5, 0.5), 0.8, 1.5, 0.8)) {
+                if (!(e instanceof ArmorStand a) || !a.isMarker() || !a.isCustomNameVisible()) continue;
+                boolean tagged = a.getPersistentDataContainer().has(hologramKey, PersistentDataType.BYTE);
+                String name = a.getCustomName();
+                boolean legacy = (ChatColor.GREEN + "✦ SPAWN SELL ✦").equals(name)
+                        || (ChatColor.WHITE + "Right-click to sell items").equals(name);
+                if (tagged || legacy) a.remove();
+            }
         }
     }
 }
