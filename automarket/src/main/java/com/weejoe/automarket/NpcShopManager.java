@@ -100,19 +100,41 @@ public final class NpcShopManager implements Listener {
             sender.sendMessage(ChatColor.YELLOW + "Types: lumber, miner, farmer, blacksmith, fisherman, remove");
             return true;
         }
-        Villager villager = player.getWorld().spawn(player.getLocation(), Villager.class);
-        villager.setAI(false);
-        villager.setAware(false);
-        villager.setGravity(false);
-        villager.setInvulnerable(true);
-        villager.setSilent(true);
-        villager.setCollidable(false);
-        villager.setPersistent(true);
-        villager.setProfession(profession(type));
-        villager.setCustomName(ChatColor.GREEN + title(type) + ChatColor.YELLOW + " Supply Trader");
-        villager.setCustomNameVisible(true);
-        villager.getPersistentDataContainer().set(npcKey, PersistentDataType.STRING, type);
-        player.sendMessage(ChatColor.GREEN + "Spawned a static " + title(type) + " supply trader.");
+        // Use the player's exact position and view rotation; do not silently report success
+        // if Bukkit/Paper rejects the spawn.
+        org.bukkit.Location spawnLocation = player.getLocation().clone();
+        try {
+            Villager villager = player.getWorld().spawn(spawnLocation, Villager.class, spawned -> {
+                spawned.setRotation(spawnLocation.getYaw(), spawnLocation.getPitch());
+                spawned.setAI(false);
+                spawned.setAware(false);
+                spawned.setGravity(false);
+                spawned.setInvulnerable(true);
+                spawned.setSilent(true);
+                spawned.setCollidable(false);
+                spawned.setPersistent(true);
+                spawned.setProfession(profession(type));
+                spawned.setCustomName(ChatColor.GREEN + title(type) + ChatColor.YELLOW + " Supply Trader");
+                spawned.setCustomNameVisible(true);
+                spawned.getPersistentDataContainer().set(npcKey, PersistentDataType.STRING, type);
+            });
+            if (villager == null || !villager.isValid() || villager.isDead()) {
+                player.sendMessage(ChatColor.RED + "AutoMarket could not create the trader. Check the server console.");
+                plugin.getLogger().warning("NPC spawn failed for " + player.getName() + " at "
+                        + spawnLocation.getWorld().getName() + " "
+                        + spawnLocation.getX() + "," + spawnLocation.getY() + "," + spawnLocation.getZ());
+                return true;
+            }
+            player.sendMessage(ChatColor.GREEN + "Spawned " + title(type) + " supply trader at your exact location, facing your direction.");
+            plugin.getLogger().info("Spawned AutoMarket " + type + " trader for " + player.getName()
+                    + " at " + spawnLocation.getWorld().getName() + " "
+                    + spawnLocation.getX() + "," + spawnLocation.getY() + "," + spawnLocation.getZ()
+                    + " yaw=" + spawnLocation.getYaw());
+        } catch (RuntimeException ex) {
+            player.sendMessage(ChatColor.RED + "AutoMarket failed to spawn the trader. Check the server console.");
+            plugin.getLogger().log(java.util.logging.Level.SEVERE,
+                    "Failed to spawn AutoMarket " + type + " trader for " + player.getName(), ex);
+        }
         return true;
     }
 
