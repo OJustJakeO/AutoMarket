@@ -64,6 +64,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
     private org.bukkit.scheduler.BukkitTask marketSaveTask;
     private final List<UUID> hologramIds = new ArrayList<>();
     private boolean marketFrozen;
+    private final Object transactionWriteLock = new Object();
     private static final DateTimeFormatter HISTORY_TIME = DateTimeFormatter.ofPattern("dd MMM HH:mm").withZone(ZoneId.systemDefault());
 
     @Override public void onEnable() {
@@ -183,7 +184,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
         }
         if (args.length > 0 && (args[0].equalsIgnoreCase("reload") || args[0].equalsIgnoreCase("reloadconfig"))) {
             if (!sender.hasPermission("automarket.admin")) { sender.sendMessage(ChatColor.RED + "No permission."); return true; }
-            saveMarketNow(); reloadConfig(); loadMarket(); loadChest(); if (phoenixMarket != null) phoenixMarket.refresh(); if (marketChest != null) recreateHologram(); sender.sendMessage(ChatColor.GREEN + "AutoMarket config and market data reloaded."); return true;
+            saveMarketNow(); reloadConfig(); marketFrozen = getConfig().getBoolean("market.frozen", false); loadMarket(); loadChest(); if (phoenixMarket != null) phoenixMarket.refresh(); if (marketChest != null) recreateHologram(); sender.sendMessage(ChatColor.GREEN + "AutoMarket config and market data reloaded."); return true;
         }
         if (!(sender instanceof Player p)) { sender.sendMessage("Players only."); return true; }
         openSellMenu(p); return true;
@@ -384,11 +385,19 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
                 + String.format(Locale.US, "%.2f", payout) + "|" + items + System.lineSeparator();
         Path file = new File(getDataFolder(), "transaction-history.log").toPath();
         Bukkit.getScheduler().runTaskAsynchronously(this, () -> {
-            try {
-                Files.createDirectories(file.getParent());
-                Files.writeString(file, line, StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
-            } catch (IOException ex) {
-                getLogger().warning("Could not write transaction history: " + ex.getMessage());
+            synchronized (transactionWriteLock) {
+                try {
+                    Files.createDirectories(file.getParent());
+                    Files.writeString(file, line, StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+                    // Keep the history bounded so it cannot grow indefinitely on a busy server.
+                    if (Files.size(file) > 2L * 1024L * 1024L) {
+                        List<String> rows = Files.readAllLines(file, StandardCharsets.UTF_8);
+                        int first = Math.max(0, rows.size() - 10000);
+                        Files.write(file, rows.subList(first, rows.size()), StandardCharsets.UTF_8);
+                    }
+                } catch (IOException ex) {
+                    getLogger().warning("Could not write transaction history: " + ex.getMessage());
+                }
             }
         });
     }
@@ -397,23 +406,25 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
         UUID uuid = player.getUniqueId();
         Path file = new File(getDataFolder(), "transaction-history.log").toPath();
         Bukkit.getScheduler().runTaskAsynchronously(this, () -> {
-            List<String> matches = new ArrayList<>();
+            List<String> recent = new ArrayList<>();
             if (Files.exists(file)) {
-                try {
-                    for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
-                        String[] fields = line.split("\\|", 5);
-                        if (fields.length >= 4 && fields[1].equals(uuid.toString())) matches.add(line);
-                    }
+                try (var lines = Files.lines(file, StandardCharsets.UTF_8)) {
+                    lines.forEach(line -> {
+                        String[] fields = line.split("\\\\|", 5);
+                        if (fields.length >= 4 && fields[1].equals(uuid.toString())) {
+                            recent.add(line);
+                            if (recent.size() > 10) recent.remove(0);
+                        }
+                    });
                 } catch (IOException ex) {
                     getLogger().warning("Could not read transaction history: " + ex.getMessage());
                 }
             }
-            List<String> recent = matches.subList(Math.max(0, matches.size() - 10), matches.size());
             Bukkit.getScheduler().runTask(this, () -> {
                 player.sendMessage(ChatColor.LIGHT_PURPLE + "✦ Your recent AutoMarket sales ✦");
                 if (recent.isEmpty()) { player.sendMessage(ChatColor.GRAY + "No recorded sales yet."); return; }
                 for (String line : recent) {
-                    String[] fields = line.split("\\|", 5);
+                    String[] fields = line.split("\\\\|", 5);
                     try {
                         String when = HISTORY_TIME.format(Instant.ofEpochMilli(Long.parseLong(fields[0])));
                         player.sendMessage(ChatColor.GRAY + when + ChatColor.WHITE + "  " + economy.format(Double.parseDouble(fields[3]))
