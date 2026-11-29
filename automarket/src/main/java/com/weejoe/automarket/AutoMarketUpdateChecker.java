@@ -78,7 +78,7 @@ final class AutoMarketUpdateChecker {
                 return;
             }
 
-            File activeJar = plugin.getFile();
+            File activeJar = new File(plugin.getClass().getProtectionDomain().getCodeSource().getLocation().toURI());
             if (activeJar == null || !activeJar.isFile()) {
                 plugin.getLogger().warning("Could not locate the currently loaded AutoMarket JAR; update not staged.");
                 return;
