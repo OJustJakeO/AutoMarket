@@ -522,7 +522,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
         double oldPrice = price(m);
         double now = market.getOrDefault(m, 1.0);
         double drop = Math.min(0.18, Math.log1p(amount) * 0.012); // capped at 18% per transaction
-        market.put(m, Math.max(MIN_MULTIPLIER, now * (1.0 - drop)));
+        market.put(m, Math.max(minMultiplier(), now * (1.0 - drop)));
         reportPriceChange(m, oldPrice, price(m), "Supply increased after a sale of " + amount + " items");
     }
     private void reportPriceChange(Material m, double oldPrice, double newPrice, String reason) {
