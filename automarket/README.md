@@ -1,6 +1,6 @@
 # AutoMarket 0.2.1 (Paper 26.3)
 
-AutoMarket is a Vault-backed, automatic player sell market with a single admin-placeable spawn chest.
+AutoMarket is a Vault-backed, automatic player sell market with a spawn selling chest and static supply-trader villagers.
 
 ## Commands
 - `/automarket` - open the selling GUI
@@ -11,6 +11,8 @@ AutoMarket is a Vault-backed, automatic player sell market with a single admin-p
 - `/automarket history` - show your 10 most recent recorded sales
 - `/automarket set <material> <multiplier>` - admin sets a material's global price multiplier (clamped to configured bounds)
 - `/automarket freeze` - admin toggles market price movement on/off
+- `/automarket villager <lumber|miner|farmer|blacksmith|fisherman>` - admin spawns a static supply trader at their location
+- `/automarket villager remove` - admin removes the nearest AutoMarket supply trader within five blocks
 - `/automarket reset` - reset global market multipliers
 
 ## Permissions
@@ -22,6 +24,11 @@ AutoMarket is a Vault-backed, automatic player sell market with a single admin-p
 - One active market chest; admin can break and relocate it.
 - Floating ArmorStand label above the chest; recreated on enable/place and removed on break.
 - GUI has 45 item slots, a payout preview, sell and cancel buttons.
+- Static supply traders offer basic materials through a separate purchase GUI; stock is curated by trader type.
+- NPC purchases use the same Vault economy as AutoMarket sales.
+- Buying prices are per-player and per-material; repeated purchases raise that player's price, which cools toward normal after inactivity (up to a one-hour reset).
+- NPC buy prices are kept above the current AutoMarket sell price to reduce buy-and-resell arbitrage.
+- Player buying profiles persist in `npc-buying-profiles.yml`.
 - Shulker boxes and bundles can be sold by contents; the container is returned and unsellable contents are preserved.
 - Discord webhook alerts for significant price upgrades/downgrades and important errors; individual sales are not broadcast.
 - ChestShop prices are cached by material and its loaded-chunk index is built in small tick batches.

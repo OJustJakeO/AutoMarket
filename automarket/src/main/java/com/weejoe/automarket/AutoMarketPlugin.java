@@ -64,6 +64,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
     private org.bukkit.scheduler.BukkitTask marketSaveTask;
     private final List<UUID> hologramIds = new ArrayList<>();
     private boolean marketFrozen;
+    private NpcShopManager npcShop;
     private final Object transactionWriteLock = new Object();
     private static final DateTimeFormatter HISTORY_TIME = DateTimeFormatter.ofPattern("dd MMM HH:mm").withZone(ZoneId.systemDefault());
 
@@ -87,6 +88,8 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
         loadMarket(); loadChest();
         marketFrozen = getConfig().getBoolean("market.frozen", false);
         Bukkit.getPluginManager().registerEvents(this, this);
+        npcShop = new NpcShopManager(this, economy);
+        Bukkit.getPluginManager().registerEvents(npcShop, this);
         if (Bukkit.getPluginManager().getPlugin("PhoenixCrates") != null) {
             phoenixMarket = new PhoenixCratesMarket(this);
             phoenixMarket.refresh();
@@ -114,6 +117,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
         if (marketSaveTask != null) marketSaveTask.cancel();
         marketSaveTask = null;
         saveMarketNow();
+        if (npcShop != null) npcShop.saveProfiles();
         saveChest();
         removeHologram();
     }
@@ -125,6 +129,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
     }
 
     @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (args.length > 0 && args[0].equalsIgnoreCase("villager")) return npcShop != null && npcShop.handleCommand(sender, args);
         if (args.length > 0 && args[0].equalsIgnoreCase("webhook")) {
             if (!sender.hasPermission("automarket.admin")) { sender.sendMessage(ChatColor.RED + "No permission."); return true; }
             if (args.length > 1 && args[1].equalsIgnoreCase("test")) {
@@ -511,6 +516,8 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
     }
     private double minMultiplier() { return Math.max(0.01, getConfig().getDouble("market.min-multiplier", MIN_MULTIPLIER)); }
     private double maxMultiplier() { return Math.max(minMultiplier(), getConfig().getDouble("market.max-multiplier", MAX_MULTIPLIER)); }
+    public double currentSellPrice(Material material) { return price(material); }
+
     private double price(Material m) {
         double base = basePrice(m);
         if (base <= 0) return 0;
