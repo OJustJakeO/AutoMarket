@@ -10,8 +10,10 @@ import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Villager;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
@@ -100,20 +102,57 @@ public final class NpcShopManager implements Listener {
             sender.sendMessage(ChatColor.YELLOW + "Types: lumber, miner, farmer, blacksmith, fisherman, remove");
             return true;
         }
-        Villager villager = player.getWorld().spawn(player.getLocation(), Villager.class);
-        villager.setAI(false);
-        villager.setAware(false);
-        villager.setGravity(false);
-        villager.setInvulnerable(true);
-        villager.setSilent(true);
-        villager.setCollidable(false);
-        villager.setPersistent(true);
-        villager.setProfession(profession(type));
-        villager.setCustomName(ChatColor.GREEN + title(type) + ChatColor.YELLOW + " Supply Trader");
-        villager.setCustomNameVisible(true);
-        villager.getPersistentDataContainer().set(npcKey, PersistentDataType.STRING, type);
-        player.sendMessage(ChatColor.GREEN + "Spawned a static " + title(type) + " supply trader.");
+        // Use the player's exact position and view rotation; do not silently report success
+        // if Bukkit/Paper rejects the spawn.
+        org.bukkit.Location spawnLocation = player.getLocation().clone();
+        try {
+            Villager villager = player.getWorld().spawn(spawnLocation, Villager.class,
+                    CreatureSpawnEvent.SpawnReason.CUSTOM, false, spawned -> {
+                spawned.setRotation(spawnLocation.getYaw(), spawnLocation.getPitch());
+                spawned.setAI(false);
+                spawned.setAware(false);
+                spawned.setGravity(false);
+                spawned.setInvulnerable(true);
+                spawned.setSilent(true);
+                spawned.setCollidable(false);
+                spawned.setPersistent(true);
+                spawned.setProfession(profession(type));
+                spawned.setCustomName(ChatColor.GREEN + title(type) + ChatColor.YELLOW + " Supply Trader");
+                spawned.setCustomNameVisible(true);
+                spawned.getPersistentDataContainer().set(npcKey, PersistentDataType.STRING, type);
+            });
+            if (villager == null || !villager.isValid() || villager.isDead()) {
+                player.sendMessage(ChatColor.RED + "AutoMarket could not create the trader. Check the server console.");
+                plugin.getLogger().warning("NPC spawn failed for " + player.getName() + " at "
+                        + spawnLocation.getWorld().getName() + " "
+                        + spawnLocation.getX() + "," + spawnLocation.getY() + "," + spawnLocation.getZ());
+                return true;
+            }
+            player.sendMessage(ChatColor.GREEN + "Spawned " + title(type) + " supply trader at your exact location, facing your direction.");
+            plugin.getLogger().info("Spawned AutoMarket " + type + " trader for " + player.getName()
+                    + " at " + spawnLocation.getWorld().getName() + " "
+                    + spawnLocation.getX() + "," + spawnLocation.getY() + "," + spawnLocation.getZ()
+                    + " yaw=" + spawnLocation.getYaw());
+        } catch (RuntimeException ex) {
+            player.sendMessage(ChatColor.RED + "AutoMarket failed to spawn the trader. Check the server console.");
+            plugin.getLogger().log(java.util.logging.Level.SEVERE,
+                    "Failed to spawn AutoMarket " + type + " trader for " + player.getName(), ex);
+        }
         return true;
+    }
+
+    // WorldGuard may cancel a plugin-created villager in a protected region.
+    // Only uncancel the CUSTOM spawn of our own tagged trader after protection plugins
+    // have checked it; natural mob spawns and unrelated entities remain protected.
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
+    public void onTaggedTraderSpawn(CreatureSpawnEvent event) {
+        if (event.getSpawnReason() != CreatureSpawnEvent.SpawnReason.CUSTOM) return;
+        if (!(event.getEntity() instanceof Villager villager)) return;
+        if (!villager.getPersistentDataContainer().has(npcKey, PersistentDataType.STRING)) return;
+        if (event.isCancelled()) {
+            event.setCancelled(false);
+            plugin.getLogger().info("Allowed tagged AutoMarket trader spawn in protected region; natural mob spawning remains unchanged.");
+        }
     }
 
     @EventHandler
@@ -122,7 +161,13 @@ public final class NpcShopManager implements Listener {
         String type = villager.getPersistentDataContainer().get(npcKey, PersistentDataType.STRING);
         if (type == null || !STOCK.containsKey(type)) return;
         event.setCancelled(true);
-        if (event.getHand() == org.bukkit.inventory.EquipmentSlot.HAND) openShop(event.getPlayer(), type);
+        if (event.getHand() == org.bukkit.inventory.EquipmentSlot.HAND) {
+            if (!event.getPlayer().hasPermission("automarket.use")) {
+                event.getPlayer().sendMessage(ChatColor.RED + "You do not have permission to use supply traders.");
+                return;
+            }
+            openShop(event.getPlayer(), type);
+        }
     }
 
     @EventHandler
@@ -161,6 +206,11 @@ public final class NpcShopManager implements Listener {
         Inventory menu = menus.get(player.getUniqueId());
         if (menu == null || event.getView().getTopInventory() != menu) return;
         event.setCancelled(true);
+        if (!player.hasPermission("automarket.use")) {
+            player.sendMessage(ChatColor.RED + "You do not have permission to use supply traders.");
+            player.closeInventory();
+            return;
+        }
         if (event.getClickedInventory() != menu || event.getCurrentItem() == null
                 || !event.getCurrentItem().hasItemMeta()) return;
         String materialName = event.getCurrentItem().getItemMeta()
@@ -267,12 +317,17 @@ public final class NpcShopManager implements Listener {
     private double unitPrice(UUID playerId, Material material) {
         double sellPrice = plugin.currentSellPrice(material);
         if (sellPrice <= 0) return 0;
-        double fallbackBase = sellPrice * plugin.getConfig().getDouble("npc-shop.base-price-multiplier", 2.0);
+        double baseMultiplier = plugin.getConfig().getDouble("npc-shop.base-price-multiplier", 2.0);
+        if (!Double.isFinite(baseMultiplier) || baseMultiplier <= 0) baseMultiplier = 2.0;
+        double fallbackBase = sellPrice * baseMultiplier;
+        if (!Double.isFinite(fallbackBase) || fallbackBase <= 0) fallbackBase = sellPrice * 2.0;
         double configuredBase = plugin.getConfig().getDouble("npc-shop.prices." + material.name(), fallbackBase);
         double base = configuredBase > 0 && Double.isFinite(configuredBase) ? configuredBase : fallbackBase;
-        double minimumMargin = Math.max(1.0, plugin.getConfig().getDouble("npc-shop.minimum-sell-margin", 1.15));
+        double configuredMargin = plugin.getConfig().getDouble("npc-shop.minimum-sell-margin", 1.15);
+        double minimumMargin = Double.isFinite(configuredMargin) ? Math.max(1.0, Math.min(100.0, configuredMargin)) : 1.15;
         Profile profile = profile(playerId, material);
-        return Math.max(sellPrice * minimumMargin, base * cooledMultiplier(profile, System.currentTimeMillis()));
+        double price = Math.max(sellPrice * minimumMargin, base * cooledMultiplier(profile, System.currentTimeMillis()));
+        return Double.isFinite(price) && price > 0 ? price : 0.0;
     }
 
     private void increaseProfile(UUID playerId, Material material, int amount) {
@@ -323,8 +378,9 @@ public final class NpcShopManager implements Listener {
                 Material material = Material.matchMaterial(materialName);
                 if (material == null) continue;
                 double multiplier = section.getDouble(materialName + ".multiplier", 1.0);
-                long lastBuy = section.getLong(materialName + ".last-buy", 0L);
-                map.put(material, new Profile(Math.max(1.0, Math.min(MAX_PERSONAL_MULTIPLIER, multiplier)), lastBuy));
+                if (!Double.isFinite(multiplier) || multiplier < 1.0) multiplier = 1.0;
+                long lastBuy = Math.max(0L, section.getLong(materialName + ".last-buy", 0L));
+                map.put(material, new Profile(Math.min(MAX_PERSONAL_MULTIPLIER, multiplier), lastBuy));
             }
             profiles.put(uuid, map);
         }

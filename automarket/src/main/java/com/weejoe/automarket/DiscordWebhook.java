@@ -72,15 +72,40 @@ final class DiscordWebhook {
         }
         String description = textDescription.length() == 0 ? "\u200b" : textDescription.toString();
         if (description.length() > 4000) description = description.substring(0, 3997) + "...";
-        if (fields.size() > 25) fields = fields.subList(0, 25);
+
+        // Discord limits the combined text in an embed to 6,000 characters.
+        String titleText = "AutoMarket  •  " + decoratedTitle;
+        String authorText = "✦ AUTO MARKET  /  LIVE SERVER";
+        String footerText = "AutoMarket • v" + plugin.getDescription().getVersion() + " • Market activity";
+        int textBudget = 5800;
+        int fixedText = titleText.length() + authorText.length() + footerText.length();
+        int descriptionBudget = Math.max(1, textBudget - fixedText);
+        if (description.length() > descriptionBudget)
+            description = description.substring(0, Math.max(0, descriptionBudget - 3)) + "...";
+        int remaining = textBudget - fixedText - description.length();
+        List<String[]> boundedFields = new ArrayList<>();
+        for (String[] field : fields) {
+            if (boundedFields.size() >= 25 || remaining < 2) break;
+            String name = field[0].length() > 256 ? field[0].substring(0, 256) : field[0];
+            String value = field[1].length() > 1024 ? field[1].substring(0, 1021) + "..." : field[1];
+            int nameCost = Math.max(1, name.length());
+            int valueBudget = Math.min(1024, remaining - nameCost);
+            if (valueBudget < 1) break;
+            if (value.length() > valueBudget)
+                value = valueBudget > 3 ? value.substring(0, valueBudget - 3) + "..." : value.substring(0, valueBudget);
+            if (value.isEmpty()) value = "\u200b";
+            boundedFields.add(new String[]{name.isEmpty() ? "\u200b" : name, value});
+            remaining -= name.length() + value.length();
+        }
+        fields = boundedFields;
 
         StringBuilder embed = new StringBuilder("{");
-        embed.append("\"title\":\"").append(json("AutoMarket  •  " + decoratedTitle)).append("\",");
+        embed.append("\"title\":\"").append(json(titleText)).append("\",");
         embed.append("\"description\":\"").append(json(description)).append("\",");
         embed.append("\"color\":").append(color).append(',');
         embed.append("\"timestamp\":\"").append(Instant.now().toString()).append("\",");
-        embed.append("\"author\":{\"name\":\"").append(json("✦ AUTO MARKET  /  LIVE SERVER")).append("\"},");
-        embed.append("\"footer\":{\"text\":\"").append(json("AutoMarket • v" + plugin.getDescription().getVersion() + " • Market activity")).append("\"}");
+        embed.append("\"author\":{\"name\":\"").append(json(authorText)).append("\"},");
+        embed.append("\"footer\":{\"text\":\"").append(json(footerText)).append("\"}");
         if (!fields.isEmpty()) {
             embed.append(",\"fields\":[");
             for (int i = 0; i < fields.size(); i++) {
