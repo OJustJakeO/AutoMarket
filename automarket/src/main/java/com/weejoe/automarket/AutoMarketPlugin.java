@@ -56,7 +56,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
     private DiscordWebhook discord;
     private PhoenixCratesMarket phoenixMarket;
     private ChestShopMarket chestShopMarket;
-    private NamespacedKey controlKey, chestKey;
+    private NamespacedKey controlKey, chestKey, hologramKey;
     private final Map<UUID, Inventory> sessions = new HashMap<>();
     private final Set<UUID> processing = new HashSet<>();
     private final Map<Material, Double> market = new EnumMap<>(Material.class);
@@ -101,6 +101,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
         discord = new DiscordWebhook(this);
         controlKey = new NamespacedKey(this, "control");
         chestKey = new NamespacedKey(this, "market_chest");
+        hologramKey = new NamespacedKey(this, "market_hologram");
         if (!setupEconomy()) {
             getLogger().severe("Vault economy provider not found. AutoMarket disabled.");
             Bukkit.getPluginManager().disablePlugin(this); return;
@@ -253,6 +254,8 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
     }
 
     private void openSellMenu(Player player) {
+        Inventory previous = sessions.remove(player.getUniqueId());
+        if (previous != null) returnContents(player, previous);
         Inventory inv = Bukkit.createInventory(player, 54, ChatColor.DARK_PURPLE + "✦ " + ChatColor.LIGHT_PURPLE + "AUTO MARKET " + ChatColor.DARK_PURPLE + "✦");
         ItemStack filler = new ItemStack(Material.PURPLE_STAINED_GLASS);
         ItemMeta fillerMeta = filler.getItemMeta();
@@ -321,7 +324,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
 
     @EventHandler public void onDrag(InventoryDragEvent e) {
         Inventory top = e.getView().getTopInventory(); if (!sessions.containsValue(top)) return;
-        for (int raw : e.getRawSlots()) if (raw >= 45) { e.setCancelled(true); return; }
+        for (int raw : e.getRawSlots()) if (raw >= 45 && raw < 54) { e.setCancelled(true); return; }
     }
 
     private boolean isSellContainer(ItemStack item) {
@@ -412,7 +415,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
                 addSaleItem(item, quantities, cratePrice > 0.0);
                 payout += (cratePrice > 0.0 ? cratePrice : price(item.getType())) * item.getAmount();
             }
-            if (payout <= 0) {
+            if (!Double.isFinite(payout) || payout <= 0) {
                 p.sendMessage(ChatColor.YELLOW + "Nothing sellable in the chest menu.");
                 for (ItemStack item : unsold) {
                     if (item.hasItemMeta() && (item.getItemMeta().hasDisplayName() || item.getItemMeta().hasEnchants()) && phoenixMarket != null) {
@@ -504,11 +507,14 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
     }
     private void giveOrDrop(Player p, ItemStack it) { Map<Integer, ItemStack> left = p.getInventory().addItem(it); left.values().forEach(x -> p.getWorld().dropItemNaturally(p.getLocation(), x)); }
     @EventHandler public void onClose(InventoryCloseEvent e) {
-        Inventory inv = e.getInventory(); if (!(e.getPlayer() instanceof Player p) || !sessions.containsValue(inv)) return;
-        sessions.remove(p.getUniqueId()); returnContents(p, inv);
+        Inventory inv = e.getInventory();
+        if (!(e.getPlayer() instanceof Player p) || sessions.get(p.getUniqueId()) != inv) return;
+        sessions.remove(p.getUniqueId());
+        returnContents(p, inv);
     }
 
-    @EventHandler public void onPlace(BlockPlaceEvent e) {
+    @EventHandler(priority = org.bukkit.event.EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onPlace(BlockPlaceEvent e) {
         ItemStack hand = e.getItemInHand(); if (!hand.hasItemMeta() || !hand.getItemMeta().getPersistentDataContainer().has(chestKey, PersistentDataType.BYTE)) return;
         if (!e.getPlayer().hasPermission("automarket.admin")) { e.setCancelled(true); e.getPlayer().sendMessage(ChatColor.RED + "Only an AutoMarket admin can place this chest."); return; }
         if (chestLocationUnresolved) {
@@ -522,8 +528,10 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
         e.getPlayer().sendMessage(ChatColor.GREEN + "Spawn Sell chest placed. Hologram created.");
     }
 
-    @EventHandler public void onInteract(PlayerInteractEvent e) {
-        if (e.getHand() != EquipmentSlot.HAND || e.getClickedBlock() == null || marketChest == null) return;
+    @EventHandler(priority = org.bukkit.event.EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onInteract(PlayerInteractEvent e) {
+        if (e.getAction() != org.bukkit.event.block.Action.RIGHT_CLICK_BLOCK
+                || e.getHand() != EquipmentSlot.HAND || e.getClickedBlock() == null || marketChest == null) return;
         if (e.getClickedBlock().getLocation().equals(marketChest) && e.getClickedBlock().getType() == Material.CHEST) { e.setCancelled(true); if (e.getPlayer().hasPermission("automarket.use")) openSellMenu(e.getPlayer()); }
     }
 
@@ -543,10 +551,11 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
             Bukkit.getScheduler().runTask(this, this::recreateHologram);
     }
 
-    @EventHandler public void onBreak(BlockBreakEvent e) {
+    @EventHandler(priority = org.bukkit.event.EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onBreak(BlockBreakEvent e) {
         if (marketChest == null || !e.getBlock().getLocation().equals(marketChest)) return;
         if (!e.getPlayer().hasPermission("automarket.admin")) { e.setCancelled(true); e.getPlayer().sendMessage(ChatColor.RED + "Only an AutoMarket admin can move the selling chest."); return; }
-        e.setDropItems(false); e.setExpToDrop(0); e.getBlock().setType(Material.AIR); // custom item returned below
+        e.setDropItems(false); e.setExpToDrop(0); // the normal break flow removes the block
         ItemStack item = new ItemStack(Material.CHEST); ItemMeta meta = item.getItemMeta(); meta.setDisplayName(ChatColor.GREEN + "Spawn Sell Chest"); meta.setLore(List.of(ChatColor.GRAY + "Place to recreate the spawn market.")); meta.getPersistentDataContainer().set(chestKey, PersistentDataType.BYTE, (byte)1); item.setItemMeta(meta);
         e.getBlock().getWorld().dropItemNaturally(e.getBlock().getLocation(), item); marketChest = null; chestLocationUnresolved = false; saveChest(); removeHologram();
     }
@@ -571,20 +580,29 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
         if (m.getMaxStackSize() == 1) return 1.5;
         return 0.25;
     }
-    private double minMultiplier() { return Math.max(0.01, getConfig().getDouble("market.min-multiplier", MIN_MULTIPLIER)); }
-    private double maxMultiplier() { return Math.max(minMultiplier(), getConfig().getDouble("market.max-multiplier", MAX_MULTIPLIER)); }
+    private double minMultiplier() {
+        double configured = getConfig().getDouble("market.min-multiplier", MIN_MULTIPLIER);
+        return Double.isFinite(configured) && configured > 0 ? Math.max(0.01, configured) : MIN_MULTIPLIER;
+    }
+    private double maxMultiplier() {
+        double configured = getConfig().getDouble("market.max-multiplier", MAX_MULTIPLIER);
+        return Double.isFinite(configured) && configured > 0 ? Math.max(minMultiplier(), configured) : Math.max(minMultiplier(), MAX_MULTIPLIER);
+    }
     public double currentSellPrice(Material material) { return price(material); }
 
     private double price(Material m) {
         double base = basePrice(m);
         if (base <= 0) return 0;
-        double current = base * Math.max(minMultiplier(), Math.min(maxMultiplier(), market.getOrDefault(m, 1.0)));
+        double stored = market.getOrDefault(m, 1.0);
+        if (!Double.isFinite(stored) || stored <= 0) stored = 1.0;
+        double current = base * Math.max(minMultiplier(), Math.min(maxMultiplier(), stored));
         return chestShopMarket == null ? current : chestShopMarket.adjustedPrice(m, base, current);
     }
     private void applySupplyPressure(Material m, int amount) {
         if (marketFrozen) return;
         double oldPrice = price(m);
         double now = market.getOrDefault(m, 1.0);
+        if (!Double.isFinite(now) || now <= 0) now = 1.0;
         double drop = Math.min(0.18, Math.log1p(amount) * 0.012); // capped at 18% per transaction
         market.put(m, Math.max(minMultiplier(), now * (1.0 - drop)));
         reportPriceChange(m, oldPrice, price(m), "Supply increased after a sale of " + amount + " items");
@@ -603,6 +621,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
         boolean changed = false;
         for (Material m : new ArrayList<>(market.keySet())) {
             double v = market.get(m);
+            if (!Double.isFinite(v) || v <= 0) { market.put(m, 1.0); changed = true; continue; }
             if (v < 1.0) {
                 double oldPrice = price(m);
                 market.put(m, Math.min(1.0, v + RECOVERY_STEP));
@@ -622,8 +641,11 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
         if (prices != null) {
             for (String key : prices.getKeys(false)) {
                 Material material = Material.matchMaterial(key);
-                if (material != null)
-                    market.put(material, Math.max(minMultiplier(), Math.min(maxMultiplier(), prices.getDouble(key, 1.0))));
+                if (material != null) {
+                    double loaded = prices.getDouble(key, 1.0);
+                    if (!Double.isFinite(loaded) || loaded <= 0) loaded = 1.0;
+                    market.put(material, Math.max(minMultiplier(), Math.min(maxMultiplier(), loaded)));
+                }
             }
             return;
         }
@@ -707,6 +729,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
         ArmorStand stand = loc.getWorld().spawn(loc, ArmorStand.class, a -> {
             a.setInvisible(true); a.setMarker(true); a.setGravity(false); a.setSmall(true);
             a.setCustomNameVisible(true); a.setCustomName(text); a.setInvulnerable(true); a.setPersistent(true);
+            a.getPersistentDataContainer().set(hologramKey, PersistentDataType.BYTE, (byte) 1);
         });
         hologramIds.add(stand.getUniqueId());
     }
@@ -716,7 +739,8 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
         if (marketChest != null && marketChest.getWorld() != null
                 && marketChest.getWorld().isChunkLoaded(marketChest.getBlockX() >> 4, marketChest.getBlockZ() >> 4)) {
             for (Entity e : marketChest.getWorld().getNearbyEntities(marketChest.clone().add(0.5, 1.5, 0.5), 0.8, 1.5, 0.8))
-                if (e instanceof ArmorStand a && a.isMarker() && a.isCustomNameVisible() && a.getCustomName() != null && a.getCustomName().contains("SPAWN SELL")) a.remove();
+                if (e instanceof ArmorStand a && a.isMarker() && a.isCustomNameVisible()
+                        && a.getPersistentDataContainer().has(hologramKey, PersistentDataType.BYTE)) a.remove();
         }
     }
 }
