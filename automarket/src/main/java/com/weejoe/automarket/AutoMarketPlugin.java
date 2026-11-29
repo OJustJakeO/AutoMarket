@@ -11,6 +11,7 @@ import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
+import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
@@ -45,7 +46,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.*;
 
-public final class AutoMarketPlugin extends JavaPlugin implements Listener {
+public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabCompleter {
     private static final int SELL_SLOT = 48, CANCEL_SLOT = 50;
     private static final int MARKET_MIN_SLOTS = 45;
     private static final double MIN_MULTIPLIER = 0.10, MAX_MULTIPLIER = 2.50;
@@ -107,6 +108,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
         loadMarket(); loadChest();
         marketFrozen = getConfig().getBoolean("market.frozen", false);
         Bukkit.getPluginManager().registerEvents(this, this);
+        if (getCommand("automarket") != null) getCommand("automarket").setTabCompleter(this);
         npcShop = new NpcShopManager(this, economy);
         Bukkit.getPluginManager().registerEvents(npcShop, this);
         if (Bukkit.getPluginManager().getPlugin("PhoenixCrates") != null) {
@@ -163,7 +165,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
             }
             sender.sendMessage(ChatColor.YELLOW + "Usage: /automarket webhook test"); return true;
         }
-        if (args.length > 0 && args[0].equalsIgnoreCase("givechest")) {
+        if (args.length > 0 && (args[0].equalsIgnoreCase("givechest") || args[0].equalsIgnoreCase("sellchest"))) {
             if (!sender.hasPermission("automarket.admin")) { sender.sendMessage(ChatColor.RED + "No permission."); return true; }
             if (!(sender instanceof Player p)) { sender.sendMessage("Run this command in-game."); return true; }
             ItemStack chest = new ItemStack(Material.CHEST);
@@ -213,6 +215,41 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
         }
         if (!(sender instanceof Player p)) { sender.sendMessage("Players only."); return true; }
         openSellMenu(p); return true;
+    }
+
+
+    @Override public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
+        if (!command.getName().equalsIgnoreCase("automarket")) return Collections.emptyList();
+        boolean admin = sender.hasPermission("automarket.admin");
+        if (args.length == 1) {
+            List<String> commands = new ArrayList<>(List.of("history", "market", "price"));
+            if (admin) commands.addAll(List.of("sellchest", "givechest", "villager", "set", "freeze", "reset", "reload", "reloadconfig", "webhook"));
+            return matching(commands, args[0]);
+        }
+        String root = args[0].toLowerCase(Locale.ROOT);
+        if (root.equals("villager") && admin) {
+            if (args.length == 2) return matching(List.of("lumber", "miner", "farmer", "blacksmith", "fisherman", "remove"), args[1]);
+            return Collections.emptyList();
+        }
+        if ((root.equals("price") && args.length == 2) || (root.equals("set") && admin && args.length == 2)) {
+            String prefix = args[1].toLowerCase(Locale.ROOT);
+            return Arrays.stream(Material.values())
+                .filter(material -> !material.isLegacy() && material != Material.AIR)
+                .filter(material -> root.equals("price") || basePrice(material) > 0)
+                .map(Material::name)
+                .filter(name -> name.toLowerCase(Locale.ROOT).startsWith(prefix))
+                .sorted()
+                .limit(100)
+                .toList();
+        }
+        if (root.equals("set") && admin && args.length == 3) return matching(List.of("0.1", "0.5", "1.0", "1.5", "2.0", "2.5"), args[2]);
+        if (root.equals("webhook") && admin && args.length == 2) return matching(List.of("test"), args[1]);
+        return Collections.emptyList();
+    }
+
+    private List<String> matching(Collection<String> options, String prefix) {
+        String lower = prefix.toLowerCase(Locale.ROOT);
+        return options.stream().filter(option -> option.toLowerCase(Locale.ROOT).startsWith(lower)).sorted().toList();
     }
 
     private void openSellMenu(Player player) {

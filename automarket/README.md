@@ -11,6 +11,7 @@ AutoMarket is a Vault-backed, automatic player sell market with a spawn selling 
 - `/automarket history` - show your 10 most recent recorded sales
 - `/automarket set <material> <multiplier>` - admin sets a material's global price multiplier (clamped to configured bounds)
 - `/automarket freeze` - admin toggles market price movement on/off
+- `/automarket sellchest` (alias: `givechest`) - admin receives the AutoMarket selling chest
 - `/automarket villager <lumber|miner|farmer|blacksmith|fisherman>` - admin spawns a static supply trader at their location
 - `/automarket villager remove` - admin removes the nearest AutoMarket supply trader within five blocks
 - `/automarket reset` - reset global market multipliers
@@ -42,6 +43,8 @@ AutoMarket is a Vault-backed, automatic player sell market with a spawn selling 
 - Market data saves are coalesced for two seconds after price changes to avoid repeated disk writes during bursts.
 - Player transaction history is appended asynchronously to `transaction-history.log` and `/automarket history` shows the player's latest 10 sales.
 - Admins can set a material multiplier and freeze/resume price movement; `market.min-multiplier` and `market.max-multiplier` in `config.yml` define the allowed multiplier range.
+
+Command tab-completion is registered for AutoMarket subcommands, trader types, materials, and the webhook test action. Admin-only suggestions are hidden from players without `automarket.admin`.
 
 ## NPC shop configuration
 
