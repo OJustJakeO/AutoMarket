@@ -95,7 +95,7 @@ final class ChestShopMarket implements Listener {
         Bukkit.getScheduler().runTask(plugin, () -> scanChunk(event.getChunk()));
     }
 
-    @org.bukkit.event.EventHandler
+    @org.bukkit.event.EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onBlockBreak(BlockBreakEvent event) {
         BlockState state = event.getBlock().getState();
         if (state instanceof Sign sign) {
