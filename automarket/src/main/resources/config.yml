@@ -5,3 +5,9 @@ discord:
   webhook-url: ""
   # Send price movement notifications only for changes of at least this percentage.
   price-alert-percent: 5.0
+
+# Global price multiplier bounds and market pause controls.
+market:
+  min-multiplier: 0.10
+  max-multiplier: 2.50
+  frozen: false
