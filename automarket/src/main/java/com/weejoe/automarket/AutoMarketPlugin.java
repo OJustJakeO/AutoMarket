@@ -424,7 +424,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
                 player.sendMessage(ChatColor.LIGHT_PURPLE + "✦ Your recent AutoMarket sales ✦");
                 if (recent.isEmpty()) { player.sendMessage(ChatColor.GRAY + "No recorded sales yet."); return; }
                 for (String line : recent) {
-                    String[] fields = line.split("\\\\|", 5);
+                    String[] fields = line.split("\\|", 5);
                     try {
                         String when = HISTORY_TIME.format(Instant.ofEpochMilli(Long.parseLong(fields[0])));
                         player.sendMessage(ChatColor.GRAY + when + ChatColor.WHITE + "  " + economy.format(Double.parseDouble(fields[3]))
