@@ -3,6 +3,8 @@ name: Build AutoMarket
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -37,6 +39,7 @@ jobs:
           if-no-files-found: error
 
       - name: Publish direct JAR download
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_NUMBER: ${{ github.run_number }}
