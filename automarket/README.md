@@ -55,5 +55,13 @@ The default config seeds prices for the initial trader stock. Edit `plugins/Auto
 Requires Java 25 and Gradle 8.14+ (or a compatible Gradle release). Run `gradle build`; output is `build/libs/AutoMarket-0.2.1-build<buildNumber>.jar`. GitHub Actions publishes the JAR directly as a release asset.
 GitHub Actions compiles the plugin using Java 25. CI confirms compilation, but it does not profile a live server or replace testing on a backup server.
 
+## Automatic stable updates
+- AutoMarket checks GitHub Releases asynchronously at startup. Only non-draft, non-prerelease numeric version tags are considered stable.
+- The updater selects a direct uploaded `.jar` asset only; ZIPs and GitHub source archives are ignored. It validates the JAR and embedded `plugin.yml` name/version before staging.
+- Updates are staged in Paper's `plugins/update` folder and applied on the next full server restart. The active JAR is not replaced while the server is running.
+- One rolling backup is kept at `plugins/AutoMarket/backup/AutoMarket-previous.jar`. The staged update uses the same filename as the currently loaded JAR, so repeated updates replace that file rather than adding versioned copies.
+- For this private repository, set `updates.github-token` in `plugins/AutoMarket/config.yml` to a fine-grained GitHub token scoped only to this repository with **Contents: Read-only** permission. Do not share or commit the token. Set `updates.enabled: false` to disable checks.
+- To publish a stable release, use **Actions → Stable AutoMarket Release → Run workflow** on the default branch and enter a numeric version (for example `0.2.2`). The workflow publishes one direct JAR asset as a non-prerelease GitHub Release. Automated main-branch builds remain prereleases and are not installed by the updater.
+
 ## Pricing caveat
 Automatic base prices are heuristics, not an economic oracle. Plugin-added items are not automatically valued unless Bukkit registers them as Materials. Start with low balances and test sale limits on a staging server.
