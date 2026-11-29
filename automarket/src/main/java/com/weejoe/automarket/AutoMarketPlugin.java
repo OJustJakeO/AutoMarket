@@ -34,6 +34,13 @@ import org.bukkit.plugin.RegisteredServiceProvider;
 import org.bukkit.configuration.file.YamlConfiguration;
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.*;
@@ -56,12 +63,17 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
     private boolean chestLocationUnresolved;
     private org.bukkit.scheduler.BukkitTask marketSaveTask;
     private final List<UUID> hologramIds = new ArrayList<>();
+    private boolean marketFrozen;
+    private static final DateTimeFormatter HISTORY_TIME = DateTimeFormatter.ofPattern("dd MMM HH:mm").withZone(ZoneId.systemDefault());
 
     @Override public void onEnable() {
         saveDefaultConfig();
         getConfig().addDefault("discord.enabled", false);
         getConfig().addDefault("discord.webhook-url", "");
         getConfig().addDefault("discord.price-alert-percent", 5.0);
+        getConfig().addDefault("market.min-multiplier", MIN_MULTIPLIER);
+        getConfig().addDefault("market.max-multiplier", MAX_MULTIPLIER);
+        getConfig().addDefault("market.frozen", false);
         getConfig().options().copyDefaults(true);
         saveConfig();
         discord = new DiscordWebhook(this);
@@ -72,6 +84,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
             Bukkit.getPluginManager().disablePlugin(this); return;
         }
         loadMarket(); loadChest();
+        marketFrozen = getConfig().getBoolean("market.frozen", false);
         Bukkit.getPluginManager().registerEvents(this, this);
         if (Bukkit.getPluginManager().getPlugin("PhoenixCrates") != null) {
             phoenixMarket = new PhoenixCratesMarket(this);
@@ -137,6 +150,27 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
             if (args.length < 2) { sender.sendMessage("Usage: /automarket price <material>"); return true; }
             Material m = Material.matchMaterial(args[1]); if (m == null) { sender.sendMessage(ChatColor.RED + "Unknown material."); return true; }
             sender.sendMessage(ChatColor.GREEN + m.name() + " currently sells for " + economy.format(price(m)) + " each."); return true;
+        }
+        if (args.length > 0 && args[0].equalsIgnoreCase("history")) {
+            if (!(sender instanceof Player p)) { sender.sendMessage("Players only."); return true; }
+            showHistory(p); return true;
+        }
+        if (args.length > 0 && args[0].equalsIgnoreCase("set")) {
+            if (!sender.hasPermission("automarket.admin")) { sender.sendMessage(ChatColor.RED + "No permission."); return true; }
+            if (args.length < 3) { sender.sendMessage(ChatColor.YELLOW + "Usage: /automarket set <material> <multiplier>"); return true; }
+            Material material = Material.matchMaterial(args[1]);
+            double multiplier;
+            try { multiplier = Double.parseDouble(args[2]); } catch (NumberFormatException ex) { sender.sendMessage(ChatColor.RED + "Multiplier must be a number."); return true; }
+            if (material == null || basePrice(material) <= 0 || !Double.isFinite(multiplier) || multiplier <= 0) { sender.sendMessage(ChatColor.RED + "Use a sellable material and a positive finite multiplier."); return true; }
+            double applied = Math.max(minMultiplier(), Math.min(maxMultiplier(), multiplier));
+            double old = price(material); market.put(material, applied); saveMarket();
+            sender.sendMessage(ChatColor.GREEN + material.name() + " multiplier set to " + String.format(Locale.US, "%.3f", applied) + " (" + economy.format(old) + " → " + economy.format(price(material)) + ").");
+            return true;
+        }
+        if (args.length > 0 && args[0].equalsIgnoreCase("freeze")) {
+            if (!sender.hasPermission("automarket.admin")) { sender.sendMessage(ChatColor.RED + "No permission."); return true; }
+            marketFrozen = !marketFrozen; getConfig().set("market.frozen", marketFrozen); saveConfig();
+            sender.sendMessage(ChatColor.YELLOW + "Market price movement " + (marketFrozen ? "frozen" : "resumed") + "."); return true;
         }
         if (args.length > 0 && args[0].equalsIgnoreCase("market")) {
             sender.sendMessage(ChatColor.GREEN + "AutoMarket prices recover gradually and respond to global sales.");
@@ -329,6 +363,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
             if (response == null || !response.transactionSuccess()) { p.sendMessage(ChatColor.RED + "Payment failed; your items have been kept."); discord.sendRateLimited("Economy payment failed", "Sale payout was rejected by the economy provider. Items were kept.", "economy-payment-failed", 60000L); return; }
             for (int slot = 0; slot < MARKET_MIN_SLOTS; slot++) inv.setItem(slot, null);
             unsold.forEach(it -> giveOrDrop(p, it));
+            recordTransaction(p, payout, quantities);
             if (!quantities.isEmpty()) {
                 quantities.forEach(this::applySupplyPressure);
                 saveMarket();
@@ -337,6 +372,58 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
             p.sendMessage(ChatColor.GREEN + "Sold items for " + economy.format(payout) + ChatColor.GRAY + ". Unsellable items returned.");
 
         } finally { processing.remove(id); }
+    }
+
+    private void recordTransaction(Player player, double payout, Map<Material, Integer> quantities) {
+        StringBuilder items = new StringBuilder();
+        quantities.forEach((material, amount) -> {
+            if (items.length() > 0) items.append(',');
+            items.append(material.name()).append(':').append(amount);
+        });
+        String line = System.currentTimeMillis() + "|" + player.getUniqueId() + "|" + player.getName().replace("|", "") + "|"
+                + String.format(Locale.US, "%.2f", payout) + "|" + items + System.lineSeparator();
+        Path file = new File(getDataFolder(), "transaction-history.log").toPath();
+        Bukkit.getScheduler().runTaskAsynchronously(this, () -> {
+            try {
+                Files.createDirectories(file.getParent());
+                Files.writeString(file, line, StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+            } catch (IOException ex) {
+                getLogger().warning("Could not write transaction history: " + ex.getMessage());
+            }
+        });
+    }
+
+    private void showHistory(Player player) {
+        UUID uuid = player.getUniqueId();
+        Path file = new File(getDataFolder(), "transaction-history.log").toPath();
+        Bukkit.getScheduler().runTaskAsynchronously(this, () -> {
+            List<String> matches = new ArrayList<>();
+            if (Files.exists(file)) {
+                try {
+                    for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+                        String[] fields = line.split("\\|", 5);
+                        if (fields.length >= 4 && fields[1].equals(uuid.toString())) matches.add(line);
+                    }
+                } catch (IOException ex) {
+                    getLogger().warning("Could not read transaction history: " + ex.getMessage());
+                }
+            }
+            List<String> recent = matches.subList(Math.max(0, matches.size() - 10), matches.size());
+            Bukkit.getScheduler().runTask(this, () -> {
+                player.sendMessage(ChatColor.LIGHT_PURPLE + "✦ Your recent AutoMarket sales ✦");
+                if (recent.isEmpty()) { player.sendMessage(ChatColor.GRAY + "No recorded sales yet."); return; }
+                for (String line : recent) {
+                    String[] fields = line.split("\\|", 5);
+                    try {
+                        String when = HISTORY_TIME.format(Instant.ofEpochMilli(Long.parseLong(fields[0])));
+                        player.sendMessage(ChatColor.GRAY + when + ChatColor.WHITE + "  " + economy.format(Double.parseDouble(fields[3]))
+                                + ChatColor.DARK_GRAY + "  " + (fields.length >= 5 ? fields[4].replace(',', ' ') : ""));
+                    } catch (RuntimeException ex) {
+                        getLogger().fine("Skipping malformed transaction history row.");
+                    }
+                }
+            });
+        });
     }
 
     private void returnContents(Player p, Inventory inv) {
@@ -411,13 +498,16 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
         if (m.getMaxStackSize() == 1) return 1.5;
         return 0.25;
     }
+    private double minMultiplier() { return Math.max(0.01, getConfig().getDouble("market.min-multiplier", MIN_MULTIPLIER)); }
+    private double maxMultiplier() { return Math.max(minMultiplier(), getConfig().getDouble("market.max-multiplier", MAX_MULTIPLIER)); }
     private double price(Material m) {
         double base = basePrice(m);
         if (base <= 0) return 0;
-        double current = base * Math.max(MIN_MULTIPLIER, Math.min(MAX_MULTIPLIER, market.getOrDefault(m, 1.0)));
+        double current = base * Math.max(minMultiplier(), Math.min(maxMultiplier(), market.getOrDefault(m, 1.0)));
         return chestShopMarket == null ? current : chestShopMarket.adjustedPrice(m, base, current);
     }
     private void applySupplyPressure(Material m, int amount) {
+        if (marketFrozen) return;
         double oldPrice = price(m);
         double now = market.getOrDefault(m, 1.0);
         double drop = Math.min(0.18, Math.log1p(amount) * 0.012); // capped at 18% per transaction
@@ -434,6 +524,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
         discord.sendRateLimited(direction, msg, "price-" + m.name(), 600000L);
     }
     private void recoverPrices() {
+        if (marketFrozen) return;
         boolean changed = false;
         for (Material m : new ArrayList<>(market.keySet())) {
             double v = market.get(m);
@@ -457,7 +548,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
             for (String key : prices.getKeys(false)) {
                 Material material = Material.matchMaterial(key);
                 if (material != null)
-                    market.put(material, Math.max(MIN_MULTIPLIER, Math.min(MAX_MULTIPLIER, prices.getDouble(key, 1.0))));
+                    market.put(material, Math.max(minMultiplier(), Math.min(maxMultiplier(), prices.getDouble(key, 1.0))));
             }
             return;
         }
@@ -467,7 +558,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
         for (String key : new ArrayList<>(getConfig().getKeys(false))) {
             Material material = Material.matchMaterial(key);
             if (material == null) continue;
-            market.put(material, Math.max(MIN_MULTIPLIER, Math.min(MAX_MULTIPLIER, getConfig().getDouble(key, 1.0))));
+            market.put(material, Math.max(minMultiplier(), Math.min(maxMultiplier(), getConfig().getDouble(key, 1.0))));
             getConfig().set(key, null);
             migrated = true;
         }
