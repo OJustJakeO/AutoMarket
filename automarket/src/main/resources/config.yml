@@ -1,10 +1,5 @@
 # AutoMarket configuration
-# Keep your Discord webhook URL and GitHub token private. Never post them in chat or commit them to GitHub.
-updates:
-  enabled: true
-  # Fine-grained GitHub token with read-only Contents access to OJustJakeO/AutoMarket.
-  github-token: ""
-
+# Keep your Discord webhook URL private. Never post it in chat or commit it to GitHub.
 discord:
   enabled: false
   webhook-url: ""
