@@ -161,7 +161,13 @@ public final class NpcShopManager implements Listener {
         String type = villager.getPersistentDataContainer().get(npcKey, PersistentDataType.STRING);
         if (type == null || !STOCK.containsKey(type)) return;
         event.setCancelled(true);
-        if (event.getHand() == org.bukkit.inventory.EquipmentSlot.HAND) openShop(event.getPlayer(), type);
+        if (event.getHand() == org.bukkit.inventory.EquipmentSlot.HAND) {
+            if (!event.getPlayer().hasPermission("automarket.use")) {
+                event.getPlayer().sendMessage(ChatColor.RED + "You do not have permission to use supply traders.");
+                return;
+            }
+            openShop(event.getPlayer(), type);
+        }
     }
 
     @EventHandler
@@ -200,6 +206,11 @@ public final class NpcShopManager implements Listener {
         Inventory menu = menus.get(player.getUniqueId());
         if (menu == null || event.getView().getTopInventory() != menu) return;
         event.setCancelled(true);
+        if (!player.hasPermission("automarket.use")) {
+            player.sendMessage(ChatColor.RED + "You do not have permission to use supply traders.");
+            player.closeInventory();
+            return;
+        }
         if (event.getClickedInventory() != menu || event.getCurrentItem() == null
                 || !event.getCurrentItem().hasItemMeta()) return;
         String materialName = event.getCurrentItem().getItemMeta()
@@ -306,10 +317,13 @@ public final class NpcShopManager implements Listener {
     private double unitPrice(UUID playerId, Material material) {
         double sellPrice = plugin.currentSellPrice(material);
         if (sellPrice <= 0) return 0;
-        double fallbackBase = sellPrice * plugin.getConfig().getDouble("npc-shop.base-price-multiplier", 2.0);
+        double baseMultiplier = plugin.getConfig().getDouble("npc-shop.base-price-multiplier", 2.0);
+        if (!Double.isFinite(baseMultiplier) || baseMultiplier <= 0) baseMultiplier = 2.0;
+        double fallbackBase = sellPrice * baseMultiplier;
         double configuredBase = plugin.getConfig().getDouble("npc-shop.prices." + material.name(), fallbackBase);
         double base = configuredBase > 0 && Double.isFinite(configuredBase) ? configuredBase : fallbackBase;
-        double minimumMargin = Math.max(1.0, plugin.getConfig().getDouble("npc-shop.minimum-sell-margin", 1.15));
+        double configuredMargin = plugin.getConfig().getDouble("npc-shop.minimum-sell-margin", 1.15);
+        double minimumMargin = Double.isFinite(configuredMargin) ? Math.max(1.0, configuredMargin) : 1.15;
         Profile profile = profile(playerId, material);
         return Math.max(sellPrice * minimumMargin, base * cooledMultiplier(profile, System.currentTimeMillis()));
     }
@@ -362,8 +376,9 @@ public final class NpcShopManager implements Listener {
                 Material material = Material.matchMaterial(materialName);
                 if (material == null) continue;
                 double multiplier = section.getDouble(materialName + ".multiplier", 1.0);
-                long lastBuy = section.getLong(materialName + ".last-buy", 0L);
-                map.put(material, new Profile(Math.max(1.0, Math.min(MAX_PERSONAL_MULTIPLIER, multiplier)), lastBuy));
+                if (!Double.isFinite(multiplier) || multiplier < 1.0) multiplier = 1.0;
+                long lastBuy = Math.max(0L, section.getLong(materialName + ".last-buy", 0L));
+                map.put(material, new Profile(Math.min(MAX_PERSONAL_MULTIPLIER, multiplier), lastBuy));
             }
             profiles.put(uuid, map);
         }
