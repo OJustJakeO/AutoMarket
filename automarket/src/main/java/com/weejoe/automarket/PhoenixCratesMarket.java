@@ -105,7 +105,7 @@ final class PhoenixCratesMarket {
         prices.putAll(next);
         Map<ItemKey, List<PriceCandidate>> index = new HashMap<>();
         next.forEach((fingerprint, price) -> index
-                .computeIfAbsent(new ItemKey(fingerprint.material(), fingerprint.name()), ignored -> new ArrayList<>())
+                .computeIfAbsent(new ItemKey(fingerprint.material(), fingerprint.name(), fingerprint.metaSignature()), ignored -> new ArrayList<>())
                 .add(new PriceCandidate(fingerprint.enchants(), price)));
         index.replaceAll((key, candidates) -> List.copyOf(candidates));
         fallbackIndex = Map.copyOf(index);
@@ -233,20 +233,30 @@ final class PhoenixCratesMarket {
         return COMMON_PRICE * Math.pow(RAREST_PRICE / COMMON_PRICE, progress);
     }
 
-    private record ItemKey(Material material, String name) { }
+    private record ItemKey(Material material, String name, String metaSignature) { }
     private record PriceCandidate(SortedMap<String, Integer> enchants, double price) { }
 
-    private record Fingerprint(Material material, String name, SortedMap<String, Integer> enchants) {
+    private record Fingerprint(Material material, String name, String metaSignature, SortedMap<String, Integer> enchants) {
         static Fingerprint from(ItemStack item) {
             if (item == null || !item.hasItemMeta()) return null;
             ItemMeta meta = item.getItemMeta();
             String name = meta.hasDisplayName() ? ChatColor.stripColor(meta.getDisplayName()).trim() : "";
             SortedMap<String, Integer> enchants = new TreeMap<>();
             meta.getEnchants().forEach((enchantment, level) -> enchants.put(enchantment.getKey().toString(), level));
-            // Require a distinguishing custom name or enchantment; never rarity-price
-            // all ordinary items of the same material merely because a crate contains them.
-            if (name.isEmpty() && enchants.isEmpty()) return null;
-            return new Fingerprint(item.getType(), name, enchants);
+
+            // Compare all other ItemMeta (lore, custom model data, PDC, attributes,
+            // etc.) after removing enchantments. This permits PhoenixCrates to add
+            // enchantments at grant time without letting a renamed vanilla item mimic
+            // a configured rare reward.
+            ItemMeta signatureMeta = meta.clone();
+            for (Enchantment enchantment : new ArrayList<>(signatureMeta.getEnchants().keySet()))
+                signatureMeta.removeEnchant(enchantment);
+            String metaSignature = new TreeMap<>(signatureMeta.serialize()).toString();
+
+            ItemMeta vanillaMeta = new ItemStack(item.getType()).getItemMeta();
+            String vanillaSignature = vanillaMeta == null ? "" : new TreeMap<>(vanillaMeta.serialize()).toString();
+            if (enchants.isEmpty() && metaSignature.equals(vanillaSignature)) return null;
+            return new Fingerprint(item.getType(), name, metaSignature, enchants);
         }
     }
 }
