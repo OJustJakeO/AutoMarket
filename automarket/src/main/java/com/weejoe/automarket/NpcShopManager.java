@@ -141,9 +141,9 @@ public final class NpcShopManager implements Listener {
     }
 
     // WorldGuard may cancel a plugin-created villager in a protected region.
-    // Only uncancel the CUSTOM spawn of our own tagged trader; natural mob spawns
-    // and every unrelated entity remain subject to the region's mob-spawning flag.
-    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
+    // Only uncancel the CUSTOM spawn of our own tagged trader after protection plugins
+    // have checked it; natural mob spawns and unrelated entities remain protected.
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
     public void onTaggedTraderSpawn(CreatureSpawnEvent event) {
         if (event.getSpawnReason() != CreatureSpawnEvent.SpawnReason.CUSTOM) return;
         if (!(event.getEntity() instanceof Villager villager)) return;
