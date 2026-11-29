@@ -74,8 +74,6 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
     @Override public void onEnable() {
         saveDefaultConfig();
         getConfig().addDefault("discord.enabled", false);
-        getConfig().addDefault("updates.enabled", true);
-        getConfig().addDefault("updates.github-token", "");
         getConfig().addDefault("discord.webhook-url", "");
         getConfig().addDefault("discord.price-alert-percent", 5.0);
         getConfig().addDefault("market.min-multiplier", MIN_MULTIPLIER);
@@ -130,7 +128,6 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
         }
         if (marketChest != null) recreateHologram();
         Bukkit.getScheduler().runTaskTimer(this, this::recoverPrices, RECOVERY_INTERVAL_TICKS, RECOVERY_INTERVAL_TICKS);
-        new AutoMarketUpdateChecker(this).checkOnStartup();
         getLogger().info("AutoMarket enabled. /automarket; admin: /automarket givechest");
         discord.send("Plugin started", "Version: " + getDescription().getVersion() + "\nStatus: Online");
     }
