@@ -123,7 +123,7 @@ final class PhoenixCratesMarket {
         // PhoenixCrates may apply additional enchantments while granting a reward.
         // Accept the configured reward fingerprint when its enchantments are all
         // present at equal or higher levels on the received item.
-        List<PriceCandidate> candidates = fallbackIndex.get(new ItemKey(fingerprint.material(), fingerprint.name()));
+        List<PriceCandidate> candidates = fallbackIndex.get(new ItemKey(fingerprint.material(), fingerprint.name(), fingerprint.metaSignature()));
         if (candidates == null) return 0.0;
         for (PriceCandidate candidate : candidates) {
             boolean matches = candidate.enchants().entrySet().stream().allMatch(enchant ->
