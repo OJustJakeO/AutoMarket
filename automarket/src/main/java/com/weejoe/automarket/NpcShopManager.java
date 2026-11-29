@@ -5,29 +5,31 @@ import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Villager;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDamageEvent;
-import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryCloseEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
+import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
-import org.bukkit.configuration.file.YamlConfiguration;
 
 import java.io.File;
 import java.io.IOException;
 import java.util.*;
 
 public final class NpcShopManager implements Listener {
-    private static final String TITLE = ChatColor.DARK_GREEN + "FishyMC Supply Traders";
-    private static final long RESET_AFTER_MS = 60L * 60L * 1000L;
-    private static final double COOLDOWN_PER_MINUTE = 0.05;
+    private static final String TITLE_PREFIX = ChatColor.DARK_GREEN + "Supply Trader";
+    private static final long FULL_COOLDOWN_MS = 60L * 60L * 1000L;
     private static final double MAX_PERSONAL_MULTIPLIER = 4.0;
+    private static final double PRICE_INCREASE_PER_LOG_UNIT = 0.12;
     private final AutoMarketPlugin plugin;
     private final Economy economy;
     private final NamespacedKey npcKey;
@@ -76,15 +78,22 @@ public final class NpcShopManager implements Listener {
         }
         String type = args[1].toLowerCase(Locale.ROOT);
         if (type.equals("remove")) {
-            Entity nearest = null;
-            double best = 5.0 * 5.0;
+            Villager nearest = null;
+            double bestDistance = 25.0;
             for (Entity entity : player.getNearbyEntities(5, 5, 5)) {
-                if (!(entity instanceof Villager) || !entity.getPersistentDataContainer().has(npcKey, PersistentDataType.STRING)) continue;
-                double distance = entity.getLocation().distanceSquared(player.getLocation());
-                if (distance < best) { best = distance; nearest = entity; }
+                if (!(entity instanceof Villager villager)
+                        || !villager.getPersistentDataContainer().has(npcKey, PersistentDataType.STRING)) continue;
+                double distance = villager.getLocation().distanceSquared(player.getLocation());
+                if (distance < bestDistance) {
+                    bestDistance = distance;
+                    nearest = villager;
+                }
             }
-            if (nearest == null) player.sendMessage(ChatColor.YELLOW + "No AutoMarket supply villager nearby.");
-            else { nearest.remove(); player.sendMessage(ChatColor.GREEN + "Supply villager removed."); }
+            if (nearest == null) player.sendMessage(ChatColor.YELLOW + "No AutoMarket supply trader within five blocks.");
+            else {
+                nearest.remove();
+                player.sendMessage(ChatColor.GREEN + "AutoMarket supply trader removed.");
+            }
             return true;
         }
         if (!STOCK.containsKey(type)) {
@@ -93,6 +102,7 @@ public final class NpcShopManager implements Listener {
         }
         Villager villager = player.getWorld().spawn(player.getLocation(), Villager.class);
         villager.setAI(false);
+        villager.setAware(false);
         villager.setGravity(false);
         villager.setInvulnerable(true);
         villager.setSilent(true);
@@ -106,68 +116,115 @@ public final class NpcShopManager implements Listener {
         return true;
     }
 
-    @EventHandler public void onNpcClick(PlayerInteractEntityEvent event) {
+    @EventHandler
+    public void onNpcClick(PlayerInteractEntityEvent event) {
         if (!(event.getRightClicked() instanceof Villager villager)) return;
         String type = villager.getPersistentDataContainer().get(npcKey, PersistentDataType.STRING);
-        if (type == null) return;
+        if (type == null || !STOCK.containsKey(type)) return;
         event.setCancelled(true);
         if (event.getHand() == org.bukkit.inventory.EquipmentSlot.HAND) openShop(event.getPlayer(), type);
     }
 
-    @EventHandler public void onNpcDamage(EntityDamageEvent event) {
+    @EventHandler
+    public void onNpcDamage(EntityDamageEvent event) {
         if (event.getEntity() instanceof Villager villager
-                && villager.getPersistentDataContainer().has(npcKey, PersistentDataType.STRING)) event.setCancelled(true);
+                && villager.getPersistentDataContainer().has(npcKey, PersistentDataType.STRING)) {
+            event.setCancelled(true);
+        }
     }
 
     private void openShop(Player player, String type) {
-        Inventory inventory = Bukkit.createInventory(player, 27, TITLE + ChatColor.GRAY + " - " + title(type));
-        List<Material> stock = STOCK.getOrDefault(type, List.of());
-        for (int i = 0; i < Math.min(stock.size(), 27); i++) {
-            Material material = stock.get(i);
+        Inventory inventory = Bukkit.createInventory(player, 27, TITLE_PREFIX + ChatColor.GRAY + " - " + title(type));
+        List<Material> stock = STOCK.get(type);
+        for (int slot = 0; slot < stock.size(); slot++) {
+            Material material = stock.get(slot);
             ItemStack display = new ItemStack(material);
             ItemMeta meta = display.getItemMeta();
             meta.setDisplayName(ChatColor.YELLOW + pretty(material));
-            double unit = unitPrice(player.getUniqueId(), material);
-            meta.setLore(List.of(ChatColor.GRAY + "Price: " + economy.format(unit) + " each",
+            meta.setLore(List.of(
+                ChatColor.GRAY + "Price: " + economy.format(unitPrice(player.getUniqueId(), material)) + " each",
                 ChatColor.GREEN + "Click to buy 1",
-                ChatColor.AQUA + "Shift-click to buy a stack",
-                ChatColor.DARK_GRAY + "Your price cools down after buying"));
+                ChatColor.AQUA + "Shift-click to buy up to 64",
+                ChatColor.DARK_GRAY + "Your price is personal and cools down"
+            ));
             meta.getPersistentDataContainer().set(materialKey, PersistentDataType.STRING, material.name());
             display.setItemMeta(meta);
-            inventory.setItem(i, display);
+            inventory.setItem(slot, display);
         }
         menus.put(player.getUniqueId(), inventory);
         player.openInventory(inventory);
     }
 
-    @EventHandler public void onMenuClick(InventoryClickEvent event) {
+    @EventHandler
+    public void onMenuClick(InventoryClickEvent event) {
         if (!(event.getWhoClicked() instanceof Player player)) return;
         Inventory menu = menus.get(player.getUniqueId());
         if (menu == null || event.getView().getTopInventory() != menu) return;
         event.setCancelled(true);
-        if (event.getClickedInventory() != menu || event.getCurrentItem() == null || !event.getCurrentItem().hasItemMeta()) return;
-        String materialName = event.getCurrentItem().getItemMeta().getPersistentDataContainer().get(materialKey, PersistentDataType.STRING);
+        if (event.getClickedInventory() != menu || event.getCurrentItem() == null
+                || !event.getCurrentItem().hasItemMeta()) return;
+        String materialName = event.getCurrentItem().getItemMeta()
+                .getPersistentDataContainer().get(materialKey, PersistentDataType.STRING);
         if (materialName == null) return;
         Material material = Material.matchMaterial(materialName);
-        if (material == null) return;
+        if (material == null || !menuStockContains(menu, material)) return;
         int quantity = event.isShiftClick() ? Math.min(64, material.getMaxStackSize()) : 1;
         buy(player, material, quantity);
-        // Refresh the displayed personalized price without changing the open menu.
-        ItemStack refreshed = event.getCurrentItem().clone();
-        ItemMeta meta = refreshed.getItemMeta();
-        meta.setLore(List.of(ChatColor.GRAY + "Price: " + economy.format(unitPrice(player.getUniqueId(), material)) + " each",
-            ChatColor.GREEN + "Click to buy 1", ChatColor.AQUA + "Shift-click to buy a stack",
-            ChatColor.DARK_GRAY + "Your price cools down after buying"));
-        refreshed.setItemMeta(meta);
-        menu.setItem(event.getSlot(), refreshed);
+        refreshItemPrice(player, menu, event.getSlot(), material);
     }
 
-    private void buy(Player player, Material material, int quantity) {
-        if (quantity < 1 || plugin.currentSellPrice(material) <= 0) return;
-        double total = unitPrice(player.getUniqueId(), material) * quantity;
+    @EventHandler
+    public void onMenuDrag(InventoryDragEvent event) {
+        if (menus.get(event.getWhoClicked().getUniqueId()) == event.getView().getTopInventory()) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler
+    public void onMenuClose(InventoryCloseEvent event) {
+        UUID playerId = event.getPlayer().getUniqueId();
+        if (menus.get(playerId) == event.getInventory()) menus.remove(playerId);
+    }
+
+    private boolean menuStockContains(Inventory menu, Material material) {
+        for (ItemStack item : menu.getContents()) {
+            if (item == null || !item.hasItemMeta()) continue;
+            String name = item.getItemMeta().getPersistentDataContainer().get(materialKey, PersistentDataType.STRING);
+            if (material.name().equals(name)) return true;
+        }
+        return false;
+    }
+
+    private void refreshItemPrice(Player player, Inventory menu, int slot, Material material) {
+        ItemStack item = menu.getItem(slot);
+        if (item == null || !item.hasItemMeta()) return;
+        ItemMeta meta = item.getItemMeta();
+        meta.setLore(List.of(
+            ChatColor.GRAY + "Price: " + economy.format(unitPrice(player.getUniqueId(), material)) + " each",
+            ChatColor.GREEN + "Click to buy 1",
+            ChatColor.AQUA + "Shift-click to buy up to 64",
+            ChatColor.DARK_GRAY + "Your price is personal and cools down"
+        ));
+        item.setItemMeta(meta);
+        menu.setItem(slot, item);
+    }
+
+    private void buy(Player player, Material material, int requested) {
+        double sellPrice = plugin.currentSellPrice(material);
+        if (sellPrice <= 0 || requested <= 0) {
+            player.sendMessage(ChatColor.RED + "That item is not available from this trader.");
+            return;
+        }
+        int deliverable = inventoryCapacity(player, material, requested);
+        if (deliverable <= 0) {
+            player.sendMessage(ChatColor.RED + "Your inventory is full.");
+            return;
+        }
+        double total = unitPrice(player.getUniqueId(), material) * deliverable;
         if (!Double.isFinite(total) || total <= 0) return;
+        double charged = total;
         if (!economy.has(player, total)) {
-            player.sendMessage(ChatColor.RED + "You need " + economy.format(total) + " to buy that.");
+            player.sendMessage(ChatColor.RED + "You need " + economy.format(total) + " to buy " + deliverable + ".");
             return;
         }
         var response = economy.withdrawPlayer(player, total);
@@ -175,45 +232,82 @@ public final class NpcShopManager implements Listener {
             player.sendMessage(ChatColor.RED + "Payment failed; no purchase was made.");
             return;
         }
-        Map<Integer, ItemStack> leftover = player.getInventory().addItem(new ItemStack(material, quantity));
-        int delivered = quantity;
-        for (ItemStack item : leftover.values()) delivered -= item.getAmount();
-        double refund = total * (quantity - delivered) / quantity;
-        if (refund > 0) economy.depositPlayer(player, refund);
-        double charged = total - refund;
-        if (delivered > 0) {
-            increaseProfile(player.getUniqueId(), material, delivered);
-            saveProfiles();
+        Map<Integer, ItemStack> leftovers = player.getInventory().addItem(new ItemStack(material, deliverable));
+        if (!leftovers.isEmpty()) {
+            // Capacity was checked immediately before payment; if another plugin intervened, refund undelivered units.
+            int delivered = deliverable;
+            for (ItemStack leftover : leftovers.values()) delivered -= leftover.getAmount();
+            double refund = total * (deliverable - delivered) / deliverable;
+            if (refund > 0) {
+                var refundResponse = economy.depositPlayer(player, refund);
+                if (refundResponse != null && refundResponse.transactionSuccess()) charged -= refund;
+                else plugin.getLogger().severe("NPC shop refund failed for " + player.getUniqueId() + " (" + material + ").");
+            }
+            deliverable = delivered;
         }
-        player.sendMessage(ChatColor.GREEN + "Bought " + delivered + " " + pretty(material) + " for " + economy.format(charged) + ".");
+        if (deliverable > 0) {
+            increaseProfile(player.getUniqueId(), material, deliverable);
+            saveProfiles();
+            player.sendMessage(ChatColor.GREEN + "Bought " + deliverable + " " + pretty(material)
+                    + " for " + economy.format(charged) + ".");
+        }
+    }
+
+    private int inventoryCapacity(Player player, Material material, int requested) {
+        int capacity = 0;
+        int maxStack = material.getMaxStackSize();
+        for (ItemStack stack : player.getInventory().getStorageContents()) {
+            if (stack == null || stack.getType().isAir()) capacity += maxStack;
+            else if (stack.getType() == material && stack.getAmount() < maxStack) capacity += maxStack - stack.getAmount();
+            if (capacity >= requested) return requested;
+        }
+        return Math.min(requested, capacity);
     }
 
     private double unitPrice(UUID playerId, Material material) {
         double sellPrice = plugin.currentSellPrice(material);
         if (sellPrice <= 0) return 0;
-        double normal = sellPrice * 2.0;
+        double fallbackBase = sellPrice * plugin.getConfig().getDouble("npc-shop.base-price-multiplier", 2.0);
+        double configuredBase = plugin.getConfig().getDouble("npc-shop.prices." + material.name(), fallbackBase);
+        double base = configuredBase > 0 && Double.isFinite(configuredBase) ? configuredBase : fallbackBase;
+        double minimumMargin = Math.max(1.0, plugin.getConfig().getDouble("npc-shop.minimum-sell-margin", 1.15));
         Profile profile = profile(playerId, material);
-        double personal = cooledMultiplier(profile, System.currentTimeMillis());
-        return Math.max(sellPrice * 1.15, normal * personal);
+        return Math.max(sellPrice * minimumMargin, base * cooledMultiplier(profile, System.currentTimeMillis()));
     }
 
     private void increaseProfile(UUID playerId, Material material, int amount) {
         Profile old = profile(playerId, material);
         double cooled = cooledMultiplier(old, System.currentTimeMillis());
-        double added = Math.log1p(amount) * 0.12;
+        double increase = Math.log1p(amount) * PRICE_INCREASE_PER_LOG_UNIT;
         profiles.computeIfAbsent(playerId, ignored -> new EnumMap<>(Material.class))
-            .put(material, new Profile(Math.min(MAX_PERSONAL_MULTIPLIER, cooled + added), System.currentTimeMillis()));
+            .put(material, new Profile(Math.min(MAX_PERSONAL_MULTIPLIER, cooled + increase), System.currentTimeMillis()));
     }
 
     private double cooledMultiplier(Profile profile, long now) {
+        if (profile.lastBuy() <= 0) return 1.0;
         long elapsed = Math.max(0L, now - profile.lastBuy());
-        if (elapsed >= RESET_AFTER_MS) return 1.0;
-        double minutes = elapsed / 60000.0;
-        return Math.max(1.0, profile.multiplier() - minutes * COOLDOWN_PER_MINUTE);
+        if (elapsed >= FULL_COOLDOWN_MS) return 1.0;
+        double fractionRemaining = 1.0 - elapsed / (double) FULL_COOLDOWN_MS;
+        return 1.0 + (profile.multiplier() - 1.0) * fractionRemaining;
     }
 
     private Profile profile(UUID playerId, Material material) {
         return profiles.getOrDefault(playerId, Map.of()).getOrDefault(material, new Profile(1.0, 0L));
+    }
+
+    public void saveProfiles() {
+        YamlConfiguration yaml = new YamlConfiguration();
+        profiles.forEach((uuid, items) -> items.forEach((material, profile) -> {
+            String path = uuid + "." + material.name();
+            yaml.set(path + ".multiplier", profile.multiplier());
+            yaml.set(path + ".last-buy", profile.lastBuy());
+        }));
+        try {
+            if (!plugin.getDataFolder().exists()) plugin.getDataFolder().mkdirs();
+            yaml.save(profileFile);
+        } catch (IOException ex) {
+            plugin.getLogger().warning("Could not save NPC buying profiles: " + ex.getMessage());
+        }
     }
 
     private void loadProfiles() {
@@ -236,20 +330,8 @@ public final class NpcShopManager implements Listener {
         }
     }
 
-    private void saveProfiles() {
-        YamlConfiguration yaml = new YamlConfiguration();
-        profiles.forEach((uuid, items) -> items.forEach((material, profile) -> {
-            String path = uuid + "." + material.name();
-            yaml.set(path + ".multiplier", profile.multiplier());
-            yaml.set(path + ".last-buy", profile.lastBuy());
-        }));
-        try { yaml.save(profileFile); }
-        catch (IOException ex) { plugin.getLogger().warning("Could not save NPC buying profiles: " + ex.getMessage()); }
-    }
-
     private Villager.Profession profession(String type) {
         return switch (type) {
-            case "lumber" -> Villager.Profession.NONE;
             case "miner", "blacksmith" -> Villager.Profession.WEAPONSMITH;
             case "farmer" -> Villager.Profession.FARMER;
             case "fisherman" -> Villager.Profession.FISHERMAN;
@@ -269,6 +351,7 @@ public final class NpcShopManager implements Listener {
     }
 
     private String pretty(Material material) {
-        return material.name().toLowerCase(Locale.ROOT).replace('_', ' ');
+        String name = material.name().toLowerCase(Locale.ROOT).replace('_', ' ');
+        return name.substring(0, 1).toUpperCase(Locale.ROOT) + name.substring(1);
     }
 }

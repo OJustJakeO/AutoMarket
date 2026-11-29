@@ -76,6 +76,25 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
         getConfig().addDefault("market.min-multiplier", MIN_MULTIPLIER);
         getConfig().addDefault("market.max-multiplier", MAX_MULTIPLIER);
         getConfig().addDefault("market.frozen", false);
+        getConfig().addDefault("npc-shop.base-price-multiplier", 2.0);
+        getConfig().addDefault("npc-shop.minimum-sell-margin", 1.15);
+        Map<String, Double> npcPrices = Map.ofEntries(
+            Map.entry("OAK_LOG", 2.0), Map.entry("SPRUCE_LOG", 2.0), Map.entry("BIRCH_LOG", 2.0),
+            Map.entry("JUNGLE_LOG", 2.0), Map.entry("ACACIA_LOG", 2.0), Map.entry("DARK_OAK_LOG", 2.0),
+            Map.entry("MANGROVE_LOG", 2.0), Map.entry("CHERRY_LOG", 2.0), Map.entry("OAK_SAPLING", 1.0),
+            Map.entry("SPRUCE_SAPLING", 1.0), Map.entry("BIRCH_SAPLING", 1.0), Map.entry("STICK", 0.15),
+            Map.entry("COBBLESTONE", 0.5), Map.entry("STONE", 0.8), Map.entry("COAL", 3.0),
+            Map.entry("RAW_IRON", 7.0), Map.entry("RAW_COPPER", 2.0), Map.entry("RAW_GOLD", 10.0),
+            Map.entry("GRAVEL", 0.3), Map.entry("TORCH", 0.5), Map.entry("WHEAT", 1.0),
+            Map.entry("WHEAT_SEEDS", 0.25), Map.entry("CARROT", 1.0), Map.entry("POTATO", 1.0),
+            Map.entry("BEETROOT", 0.8), Map.entry("BEETROOT_SEEDS", 0.25), Map.entry("SUGAR_CANE", 1.2),
+            Map.entry("PUMPKIN_SEEDS", 0.25), Map.entry("IRON_INGOT", 12.0), Map.entry("IRON_NUGGET", 1.3),
+            Map.entry("COPPER_INGOT", 3.0), Map.entry("GOLD_INGOT", 20.0), Map.entry("STONE_PICKAXE", 4.0),
+            Map.entry("IRON_PICKAXE", 24.0), Map.entry("IRON_AXE", 20.0), Map.entry("FISHING_ROD", 8.0),
+            Map.entry("COD", 3.0), Map.entry("SALMON", 4.0), Map.entry("STRING", 1.5),
+            Map.entry("BUCKET", 6.0), Map.entry("WATER_BUCKET", 7.0)
+        );
+        npcPrices.forEach((material, price) -> getConfig().addDefault("npc-shop.prices." + material, price));
         getConfig().options().copyDefaults(true);
         saveConfig();
         discord = new DiscordWebhook(this);
@@ -110,7 +129,8 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
 
     @Override public void onDisable() {
         for (Map.Entry<UUID, Inventory> e : new HashMap<>(sessions).entrySet()) {
-            Player p = Bukkit.getPlayer(e.getKey()); if (p != null) returnContents(p, e.getValue());
+            Player p = Bukkit.getPlayer(e.getKey());
+            if (p != null) returnContents(p, e.getValue());
         }
         sessions.clear();
         if (discord != null) discord.shutdown();

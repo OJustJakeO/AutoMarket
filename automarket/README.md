@@ -26,6 +26,8 @@ AutoMarket is a Vault-backed, automatic player sell market with a spawn selling 
 - GUI has 45 item slots, a payout preview, sell and cancel buttons.
 - Static supply traders offer basic materials through a separate purchase GUI; stock is curated by trader type.
 - NPC purchases use the same Vault economy as AutoMarket sales.
+- NPC base prices are separately configured under `npc-shop.prices.<MATERIAL>`; these fixed prices do not track global AutoMarket sell multipliers. If an item has no configured NPC price, the fallback is current sell price times `npc-shop.base-price-multiplier`.
+- `npc-shop.minimum-sell-margin` keeps each NPC purchase price at least that multiplier above the current AutoMarket sell price (default 1.15) to discourage instant resale.
 - Buying prices are per-player and per-material; repeated purchases raise that player's price, which cools toward normal after inactivity (up to a one-hour reset).
 - NPC buy prices are kept above the current AutoMarket sell price to reduce buy-and-resell arbitrage.
 - Player buying profiles persist in `npc-buying-profiles.yml`.
@@ -40,6 +42,10 @@ AutoMarket is a Vault-backed, automatic player sell market with a spawn selling 
 - Market data saves are coalesced for two seconds after price changes to avoid repeated disk writes during bursts.
 - Player transaction history is appended asynchronously to `transaction-history.log` and `/automarket history` shows the player's latest 10 sales.
 - Admins can set a material multiplier and freeze/resume price movement; `market.min-multiplier` and `market.max-multiplier` in `config.yml` define the allowed multiplier range.
+
+## NPC shop configuration
+
+The default config seeds prices for the initial trader stock. Edit `plugins/AutoMarket/config.yml` under `npc-shop.prices` to tune the spawn economy. Prices are per item and use your Vault economy's currency. The personal price multiplier is capped at 4x and linearly cools to baseline over one hour since that player's last purchase of that material. Buying one material never changes another material's personal profile.
 
 ## Build
 Requires Java 25 and Gradle 8.14+ (or a compatible Gradle release). Run `gradle build`; output is `build/libs/AutoMarket-0.2.1-build<buildNumber>.jar`. GitHub Actions publishes the JAR directly as a release asset.
