@@ -59,4 +59,4 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --title "AutoMarket ${VERSION}" \
             --notes "Stable AutoMarket release. Download the direct JAR asset; no ZIP installation is required." \
-            --target "$GITHUB_SHA"
+            --target "$(git rev-parse HEAD)"
