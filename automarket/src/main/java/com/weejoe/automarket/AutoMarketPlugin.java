@@ -576,6 +576,16 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
     }
 
     @EventHandler(priority = org.bukkit.event.EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onBlockExplosion(org.bukkit.event.block.BlockExplodeEvent e) {
+        if (marketChest != null) e.blockList().removeIf(block -> block.getLocation().equals(marketChest));
+    }
+
+    @EventHandler(priority = org.bukkit.event.EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onEntityExplosion(org.bukkit.event.entity.EntityExplodeEvent e) {
+        if (marketChest != null) e.blockList().removeIf(block -> block.getLocation().equals(marketChest));
+    }
+
+    @EventHandler(priority = org.bukkit.event.EventPriority.HIGHEST, ignoreCancelled = true)
     public void onBreak(BlockBreakEvent e) {
         if (marketChest == null || !e.getBlock().getLocation().equals(marketChest)) return;
         if (!e.getPlayer().hasPermission("automarket.admin")) { e.setCancelled(true); e.getPlayer().sendMessage(ChatColor.RED + "Only an AutoMarket admin can move the selling chest."); return; }
