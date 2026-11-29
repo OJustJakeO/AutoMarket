@@ -410,7 +410,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener {
             if (Files.exists(file)) {
                 try (var lines = Files.lines(file, StandardCharsets.UTF_8)) {
                     lines.forEach(line -> {
-                        String[] fields = line.split("\\\\|", 5);
+                        String[] fields = line.split("\\|", 5);
                         if (fields.length >= 4 && fields[1].equals(uuid.toString())) {
                             recent.add(line);
                             if (recent.size() > 10) recent.remove(0);
