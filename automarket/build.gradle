@@ -1,7 +1,7 @@
 plugins { id 'java' }
 
 group = 'com.weejoe'
-version = '0.2.1'
+version = providers.gradleProperty('pluginVersion').orElse('0.2.1').get()
 
 repositories {
     mavenCentral()
@@ -24,3 +24,10 @@ java {
 
 def buildNumber = providers.gradleProperty('buildNumber').orElse('local').get()
 jar { archiveFileName = "AutoMarket-${version}-build${buildNumber}.jar" }
+
+processResources {
+    filteringCharset = 'UTF-8'
+    filesMatching('plugin.yml') {
+        expand(version: project.version)
+    }
+}
