@@ -702,6 +702,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
                     market.put(material, Math.max(minMultiplier(), Math.min(maxMultiplier(), loaded)));
                 }
             }
+            marketLoaded = true;
             return;
         }
 
@@ -710,7 +711,9 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
         for (String key : new ArrayList<>(getConfig().getKeys(false))) {
             Material material = Material.matchMaterial(key);
             if (material == null) continue;
-            market.put(material, Math.max(minMultiplier(), Math.min(maxMultiplier(), getConfig().getDouble(key, 1.0))));
+            double loaded = getConfig().getDouble(key, 1.0);
+            if (!Double.isFinite(loaded) || loaded <= 0) loaded = 1.0;
+            market.put(material, Math.max(minMultiplier(), Math.min(maxMultiplier(), loaded)));
             getConfig().set(key, null);
             migrated = true;
         }
