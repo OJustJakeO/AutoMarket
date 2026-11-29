@@ -1,5 +1,5 @@
 name: AutoMarket
-version: 0.2.1
+version: '${version}'
 author: WeeJoe
 main: com.weejoe.automarket.AutoMarketPlugin
 api-version: '26.3'
