@@ -320,8 +320,51 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
                     if ("cancel".equals(action)) { returnContents(p, top); sessions.remove(p.getUniqueId()); p.closeInventory(); p.sendMessage(ChatColor.YELLOW + "Sale cancelled; items returned."); }
                 }
             }
-        } else if (e.isShiftClick()) e.setCancelled(true);
+        } else if (e.getClickedInventory() != null && e.isShiftClick()) {
+            // Vanilla shift-click targets the bottom inventory for this custom menu.
+            // Handle it ourselves so items enter only the 45 sell slots, never the control row.
+            e.setCancelled(true);
+            if (e.getWhoClicked() instanceof Player player) {
+                moveShiftClickedItem(e.getClickedInventory(), e.getSlot(), top);
+            }
+        }
         Bukkit.getScheduler().runTask(this, () -> { if (sessions.containsValue(top)) refreshSellButton(top); });
+    }
+
+    private void moveShiftClickedItem(Inventory source, int sourceSlot, Inventory target) {
+        ItemStack sourceItem = source.getItem(sourceSlot);
+        if (sourceItem == null || sourceItem.getType().isAir()) return;
+
+        ItemStack remaining = sourceItem.clone();
+        int originalAmount = remaining.getAmount();
+
+        // First merge with similar stacks in the player-facing sell slots.
+        for (int slot = 0; slot < MARKET_MIN_SLOTS && remaining.getAmount() > 0; slot++) {
+            ItemStack existing = target.getItem(slot);
+            if (existing == null || existing.getType().isAir() || !existing.isSimilar(remaining)) continue;
+            int max = Math.min(existing.getMaxStackSize(), target.getMaxStackSize());
+            int space = max - existing.getAmount();
+            if (space <= 0) continue;
+            int moved = Math.min(space, remaining.getAmount());
+            existing.setAmount(existing.getAmount() + moved);
+            remaining.setAmount(remaining.getAmount() - moved);
+        }
+
+        // Then use empty sell slots, splitting stacks when necessary.
+        for (int slot = 0; slot < MARKET_MIN_SLOTS && remaining.getAmount() > 0; slot++) {
+            ItemStack existing = target.getItem(slot);
+            if (existing != null && !existing.getType().isAir()) continue;
+            int max = Math.min(remaining.getMaxStackSize(), target.getMaxStackSize());
+            int moved = Math.min(max, remaining.getAmount());
+            ItemStack placed = remaining.clone();
+            placed.setAmount(moved);
+            target.setItem(slot, placed);
+            remaining.setAmount(remaining.getAmount() - moved);
+        }
+
+        int movedAmount = originalAmount - remaining.getAmount();
+        if (movedAmount <= 0) return;
+        source.setItem(sourceSlot, remaining.getAmount() <= 0 ? null : remaining);
     }
 
     @EventHandler public void onDrag(InventoryDragEvent e) {

@@ -55,5 +55,8 @@ The default config seeds prices for the initial trader stock. Edit `plugins/Auto
 Requires Java 25 and Gradle 8.14+ (or a compatible Gradle release). Run `gradle build`; output is `build/libs/AutoMarket-0.2.1-build<buildNumber>.jar`. GitHub Actions publishes the JAR directly as a release asset.
 GitHub Actions compiles the plugin using Java 25. CI confirms compilation, but it does not profile a live server or replace testing on a backup server.
 
+## Stable releases
+Use **Actions → Stable AutoMarket Release → Run workflow** on the default branch and enter a numeric version (for example `0.2.2`). The workflow publishes a direct JAR asset as a stable GitHub Release. Automated builds remain prereleases.
+
 ## Pricing caveat
 Automatic base prices are heuristics, not an economic oracle. Plugin-added items are not automatically valued unless Bukkit registers them as Materials. Start with low balances and test sale limits on a staging server.

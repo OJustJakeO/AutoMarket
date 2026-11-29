@@ -179,10 +179,40 @@ public final class NpcShopManager implements Listener {
     }
 
     private void openShop(Player player, String type) {
-        Inventory inventory = Bukkit.createInventory(player, 27, TITLE_PREFIX + ChatColor.GRAY + " - " + title(type));
+        String menuTitle = ChatColor.DARK_GRAY + "✦ " + ChatColor.GREEN
+                + title(type).toUpperCase(Locale.ROOT) + ChatColor.YELLOW + " SUPPLIES "
+                + ChatColor.DARK_GRAY + "✦";
+        Inventory inventory = Bukkit.createInventory(player, 36, menuTitle);
+
+        ItemStack topFiller = menuDecoration(Material.GREEN_STAINED_GLASS_PANE, ChatColor.DARK_GREEN + " ");
+        ItemStack bottomFiller = menuDecoration(Material.GRAY_STAINED_GLASS_PANE, ChatColor.DARK_GRAY + " ");
+        for (int slot = 0; slot < 9; slot++) inventory.setItem(slot, topFiller.clone());
+        for (int slot = 27; slot < 36; slot++) inventory.setItem(slot, bottomFiller.clone());
+
+        ItemStack header = menuDecoration(Material.EMERALD, ChatColor.GREEN + "Supply Trader");
+        ItemMeta headerMeta = header.getItemMeta();
+        headerMeta.setLore(List.of(
+                ChatColor.GRAY + "Browse this trader's supplies",
+                ChatColor.YELLOW + "Click an item to buy 1",
+                ChatColor.AQUA + "Shift-click to buy a stack"
+        ));
+        header.setItemMeta(headerMeta);
+        inventory.setItem(4, header);
+
+        ItemStack footer = menuDecoration(Material.BOOK, ChatColor.GOLD + "Trader Information");
+        ItemMeta footerMeta = footer.getItemMeta();
+        footerMeta.setLore(List.of(
+                ChatColor.GRAY + "Prices are personal to you",
+                ChatColor.GRAY + "Buying raises your price temporarily",
+                ChatColor.DARK_GRAY + "Prices cool down over time"
+        ));
+        footer.setItemMeta(footerMeta);
+        inventory.setItem(31, footer);
+
         List<Material> stock = STOCK.get(type);
-        for (int slot = 0; slot < stock.size(); slot++) {
-            Material material = stock.get(slot);
+        int firstSlot = 9 + Math.max(0, (18 - stock.size()) / 2);
+        for (int index = 0; index < stock.size(); index++) {
+            Material material = stock.get(index);
             ItemStack display = new ItemStack(material);
             ItemMeta meta = display.getItemMeta();
             meta.setDisplayName(ChatColor.YELLOW + pretty(material));
@@ -194,10 +224,18 @@ public final class NpcShopManager implements Listener {
             ));
             meta.getPersistentDataContainer().set(materialKey, PersistentDataType.STRING, material.name());
             display.setItemMeta(meta);
-            inventory.setItem(slot, display);
+            inventory.setItem(firstSlot + index, display);
         }
         menus.put(player.getUniqueId(), inventory);
         player.openInventory(inventory);
+    }
+
+    private ItemStack menuDecoration(Material material, String name) {
+        ItemStack item = new ItemStack(material);
+        ItemMeta meta = item.getItemMeta();
+        meta.setDisplayName(name);
+        item.setItemMeta(meta);
+        return item;
     }
 
     @EventHandler
