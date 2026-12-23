@@ -2,7 +2,7 @@ name: AutoMarket
 version: '${version}'
 author: WeeJoe
 main: com.weejoe.automarket.AutoMarketPlugin
-api-version: '26.3'
+api-version: '26.4.1'
 softdepend: [Vault, Essentials, EssentialsX, PhoenixCrates, ChestShop, WorldGuard]
 commands:
   automarket:
