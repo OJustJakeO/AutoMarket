@@ -1,4 +1,4 @@
-# AutoMarket 0.2.1 (Paper 26.3)
+# AutoMarket 0.2.1 (Paper 26.4.1)
 
 AutoMarket is a Vault-backed, automatic player sell market with a spawn selling chest and static supply-trader villagers.
 
