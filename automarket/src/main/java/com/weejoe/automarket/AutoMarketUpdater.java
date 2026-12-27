@@ -214,7 +214,7 @@ final class AutoMarketUpdater {
 
     private void cleanupOldPluginJars() {
         File pluginFolder = plugin.getDataFolder().getParentFile();
-        File activeJar = plugin.getFile();
+        File activeJar = plugin.getPluginJarFile();
         if (pluginFolder == null || !pluginFolder.isDirectory() || activeJar == null) return;
         File[] files = pluginFolder.listFiles((directory, name) ->
                 name.toLowerCase(java.util.Locale.ROOT).startsWith("automarket-")
