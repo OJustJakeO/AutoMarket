@@ -52,7 +52,11 @@ final class DiscordWebhook {
         // When the full bot is enabled, route all existing market/status alerts through it.
         // This keeps the webhook as a fallback only when bot mode is disabled.
         if (plugin.getConfig().getBoolean("discord.bot.enabled", false)) {
-            AutoMarketDiscordBot.publishMarketEvent(plugin, title, message);
+            if (plugin instanceof AutoMarketPlugin autoMarketPlugin) {
+                AutoMarketDiscordBot.publishMarketEvent(autoMarketPlugin, title, message);
+            } else {
+                plugin.getLogger().warning("Discord bot notifications require the AutoMarket plugin instance.");
+            }
             return;
         }
         if (!plugin.getConfig().getBoolean("discord.enabled", false) || !configured()) return;
