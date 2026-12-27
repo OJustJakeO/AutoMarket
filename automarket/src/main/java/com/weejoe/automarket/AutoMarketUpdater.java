@@ -6,7 +6,6 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.bukkit.Bukkit;
 import org.bukkit.configuration.file.YamlConfiguration;
-import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.File;
 import java.io.InputStreamReader;
@@ -17,7 +16,6 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.time.Duration;
-import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.concurrent.CompletableFuture;
 import java.util.jar.JarEntry;
@@ -30,10 +28,10 @@ final class AutoMarketUpdater {
     private static final Pattern VERSION_PATTERN = Pattern.compile("v?[0-9]+(?:\\.[0-9]+)*");
     private static final long MAX_JAR_SIZE = 100L * 1024L * 1024L;
 
-    private final JavaPlugin plugin;
+    private final AutoMarketPlugin plugin;
     private final java.net.http.HttpClient client;
 
-    AutoMarketUpdater(JavaPlugin plugin) {
+    AutoMarketUpdater(AutoMarketPlugin plugin) {
         this.plugin = plugin;
         this.client = java.net.http.HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(12))
@@ -168,7 +166,7 @@ final class AutoMarketUpdater {
     private void stageUpdate(byte[] bytes, Release release) {
         Path temporary = null;
         try {
-            File loadedFile = plugin.getFile();
+            File loadedFile = plugin.getPluginJarFile();
             if (loadedFile == null || !loadedFile.isFile()) {
                 throw new IllegalStateException("Could not locate the currently loaded AutoMarket JAR.");
             }
