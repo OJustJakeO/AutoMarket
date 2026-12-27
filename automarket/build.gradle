@@ -1,4 +1,7 @@
-plugins { id 'java' }
+plugins {
+    id 'java'
+    id 'com.gradleup.shadow' version '9.6.1'
+}
 
 group = 'com.weejoe'
 version = providers.gradleProperty('pluginVersion').orElse('0.2.1').get()
@@ -12,6 +15,11 @@ repositories {
 dependencies {
     // Paper 26.4.1 API line. GitHub Actions builds with Java 25.
     compileOnly 'io.papermc.paper:paper-api:26.4.1.build.+'
+    // Discord slash-command integration. Voice features are not used, so exclude their native dependencies.
+    implementation('net.dv8tion:JDA:6.8.0') {
+        exclude group: 'club.minnced', module: 'opus-java'
+        exclude group: 'com.google.crypto.tink', module: 'tink'
+    }
     // VaultAPI publishes an old Bukkit API transitively; Paper already supplies it.
     compileOnly('com.github.MilkBowl:VaultAPI:1.7') {
         exclude group: 'org.bukkit', module: 'bukkit'
@@ -23,7 +31,18 @@ java {
 }
 
 def buildNumber = providers.gradleProperty('buildNumber').orElse('local').get()
-jar { archiveFileName = "AutoMarket-${version}-build${buildNumber}.jar" }
+tasks.named('jar') { enabled = false }
+
+shadowJar {
+    archiveFileName = "AutoMarket-${version}-build${buildNumber}.jar"
+    relocate 'net.dv8tion.jda', 'com.weejoe.automarket.libs.jda'
+    relocate 'okhttp3', 'com.weejoe.automarket.libs.okhttp3'
+    relocate 'okio', 'com.weejoe.automarket.libs.okio'
+    relocate 'com.fasterxml.jackson', 'com.weejoe.automarket.libs.jackson'
+    mergeServiceFiles()
+}
+
+tasks.named('build') { dependsOn tasks.named('shadowJar') }
 
 processResources {
     filteringCharset = 'UTF-8'
