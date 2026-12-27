@@ -300,13 +300,13 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
                 for (ItemStack content : containerContents(it)) {
                     double cratePrice = cratePrice(content);
                     if (!sellable(content, cratePrice)) continue;
-                    if (cratePrice > 0.0) total += cratePrice * content.getAmount();
+                    if (cratePrice > 0.0) totalHolder[0] += cratePrice * content.getAmount();
                     else ordinaryQuantities.merge(content.getType(), content.getAmount(), Integer::sum);
                 }
             } else {
                 double cratePrice = cratePrice(it);
                 if (!sellable(it, cratePrice)) continue;
-                if (cratePrice > 0.0) total += cratePrice * it.getAmount();
+                if (cratePrice > 0.0) totalHolder[0] += cratePrice * it.getAmount();
                 else ordinaryQuantities.merge(it.getType(), it.getAmount(), Integer::sum);
             }
         }
@@ -743,6 +743,12 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
         if (n.equals("COPPER_INGOT")) return 2.5;
         if (n.equals("RAW_COPPER")) return 2.0;
         if (n.contains("REDSTONE") || n.contains("LAPIS") || n.contains("AMETHYST")) return 2.0;
+        if (n.equals("GLOWSTONE") || n.equals("GLOWSTONE_DUST")) return 2.5;
+        if (n.equals("END_STONE")) return 1.0;
+        if (n.equals("BLACKSTONE") || n.equals("BASALT") || n.equals("SMOOTH_BASALT")) return 0.5;
+        if (n.equals("SANDSTONE") || n.equals("CUT_SANDSTONE") || n.equals("CHISELED_SANDSTONE")
+                || n.equals("RED_SANDSTONE") || n.equals("CUT_RED_SANDSTONE")
+                || n.equals("CHISELED_RED_SANDSTONE")) return 0.3;
 
         // Easy-to-farm and easy-to-craft goods stay deliberately cheap.
         if (n.contains("CANDLE")) return 0.15;
