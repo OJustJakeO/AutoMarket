@@ -168,6 +168,8 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
         removeHologram();
     }
 
+    File getPluginJarFile() { return getFile(); }
+
     private boolean setupEconomy() {
         if (Bukkit.getPluginManager().getPlugin("Vault") == null) return false;
         RegisteredServiceProvider<Economy> rsp = Bukkit.getServicesManager().getRegistration(Economy.class);
