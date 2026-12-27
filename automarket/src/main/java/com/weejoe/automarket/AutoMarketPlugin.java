@@ -477,6 +477,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
         UUID id = p.getUniqueId(); if (!processing.add(id)) return;
         try {
             Map<Material, Integer> quantities = new EnumMap<>(Material.class);
+            Set<Material> soldMaterials = EnumSet.noneOf(Material.class);
             List<ItemStack> unsold = new ArrayList<>(); double payout = 0;
             // Compute every price before applying any market change: preview and sale use one snapshot.
             for (int slot = 0; slot < MARKET_MIN_SLOTS; slot++) {
@@ -486,6 +487,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
                     for (ItemStack content : containerContents(item)) {
                         double cratePrice = cratePrice(content);
                         if (!sellable(content, cratePrice)) { remaining.add(content.clone()); continue; }
+                        soldMaterials.add(content.getType());
                         addSaleItem(content, quantities, cratePrice > 0.0);
                         if (cratePrice > 0.0) payout += cratePrice * content.getAmount();
                     }
@@ -494,6 +496,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
                 }
                 double cratePrice = cratePrice(item);
                 if (!sellable(item, cratePrice)) { unsold.add(item.clone()); continue; }
+                soldMaterials.add(item.getType());
                 addSaleItem(item, quantities, cratePrice > 0.0);
                 if (cratePrice > 0.0) payout += cratePrice * item.getAmount();
             }
@@ -518,7 +521,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
             recordTransaction(p, payout, quantities);
             // Public in-game shout-outs are only for a single item type whose combined
             // value reaches the configured headline threshold. Mixed-item sales stay quiet.
-            if (quantities.size() == 1) {
+            if (quantities.size() == 1 && soldMaterials.equals(quantities.keySet())) {
                 Map.Entry<Material, Integer> headlineItem = quantities.entrySet().iterator().next();
                 double itemValue = bulkSaleValue(price(headlineItem.getKey()), headlineItem.getValue());
                 double announcementThreshold = getConfig().getDouble("announcements.single-item-threshold", 10000.0);
