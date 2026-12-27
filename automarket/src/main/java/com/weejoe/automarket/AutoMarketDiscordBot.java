@@ -66,8 +66,8 @@ final class AutoMarketDiscordBot extends ListenerAdapter {
         guild.updateCommands().addCommands(
                 Commands.slash("price", "Check the current AutoMarket sell price")
                         .addOption(OptionType.STRING, "item", "Minecraft material, e.g. DIAMOND", true),
-                Commands.slash("balance", "Check the balance of an online Minecraft player")
-                        .addOption(OptionType.STRING, "player", "Exact Minecraft username (player must be online)", true),
+                Commands.slash("balance", "Check the balance of a Minecraft player")
+                        .addOption(OptionType.STRING, "player", "Exact Minecraft username (online or previously joined)", true),
                 Commands.slash("market", "View featured AutoMarket prices"),
                 Commands.slash("server", "View Minecraft server status"),
                 Commands.slash("automarket-help", "Show AutoMarket Discord commands")
@@ -190,8 +190,8 @@ final class AutoMarketDiscordBot extends ListenerAdapter {
 
     private String balanceReply(String playerName) {
         if (!playerName.matches("[A-Za-z0-9_]{3,16}")) return "Please provide a valid Minecraft username.";
-        Double balance = plugin.getOnlinePlayerBalance(playerName);
-        if (balance == null) return "`" + playerName + "` is not currently online. This first version checks online players only.";
+        Double balance = plugin.getPlayerBalance(playerName);
+        if (balance == null) return "I couldn't find a cached player profile or economy balance for `" + playerName + "`. They must have joined this server at least once.";
         return "**" + playerName + "** has a balance of **" + plugin.formatCurrency(balance) + "**.";
     }
 
@@ -209,10 +209,10 @@ final class AutoMarketDiscordBot extends ListenerAdapter {
     private String helpReply() {
         return "**AutoMarket Discord commands**\n"
                 + "`/price item` — current sell price\n"
-                + "`/balance player` — online player's balance\n"
+                + "`/balance player` — online or previously joined player's balance\n"
                 + "`/market` — featured market prices\n"
                 + "`/server` — server status\n"
-                + "Balances are only available for players who are online in this first release.";
+                + "Offline balances are available for players who have joined this server before.";
     }
 
     void shutdown() {

@@ -796,10 +796,15 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
     }
     public double currentSellPrice(Material material) { return price(material); }
 
-    /** Returns the balance for an online player; null when the player is not online. */
-    public Double getOnlinePlayerBalance(String playerName) {
-        Player player = Bukkit.getPlayerExact(playerName);
-        return player == null || economy == null ? null : economy.getBalance(player);
+    /** Returns a player's balance whether they are online or have joined this server before. */
+    public Double getPlayerBalance(String playerName) {
+        if (economy == null) return null;
+        Player online = Bukkit.getPlayerExact(playerName);
+        if (online != null) return economy.getBalance(online);
+
+        // Only use the local user cache here: avoid blocking the server thread with a profile lookup.
+        org.bukkit.OfflinePlayer offline = Bukkit.getOfflinePlayerIfCached(playerName);
+        return offline == null ? null : economy.getBalance(offline);
     }
 
     public String formatCurrency(double amount) {
