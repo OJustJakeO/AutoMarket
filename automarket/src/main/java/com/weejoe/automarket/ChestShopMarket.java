@@ -112,7 +112,8 @@ final class ChestShopMarket implements Listener {
     }
 
     private void scanLoadedChunksBatch(List<org.bukkit.Chunk> chunks, int startIndex) {
-        int endIndex = Math.min(startIndex + 12, chunks.size());
+        // Keep startup indexing from monopolising a tick on servers with many loaded chunks.
+        int endIndex = Math.min(startIndex + 2, chunks.size());
         Set<Material> dirtyMaterials = EnumSet.noneOf(Material.class);
         for (int i = startIndex; i < endIndex; i++) {
             org.bukkit.Chunk chunk = chunks.get(i);
