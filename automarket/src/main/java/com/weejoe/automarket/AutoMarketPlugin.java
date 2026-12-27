@@ -54,6 +54,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
     private static final double RECOVERY_STEP = 0.015;
     private Economy economy;
     private DiscordWebhook discord;
+    private AutoMarketDiscordBot discordBot;
     private PhoenixCratesMarket phoenixMarket;
     private ChestShopMarket chestShopMarket;
     private NamespacedKey controlKey, chestKey, hologramKey;
@@ -76,6 +77,9 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
         getConfig().addDefault("discord.enabled", false);
         getConfig().addDefault("discord.webhook-url", "");
         getConfig().addDefault("discord.price-alert-percent", 5.0);
+        getConfig().addDefault("discord.bot.enabled", false);
+        getConfig().addDefault("discord.bot.token", "");
+        getConfig().addDefault("discord.bot.guild-id", "");
         getConfig().addDefault("market.min-multiplier", MIN_MULTIPLIER);
         getConfig().addDefault("market.max-multiplier", MAX_MULTIPLIER);
         getConfig().addDefault("market.frozen", false);
@@ -128,6 +132,16 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
         }
         if (marketChest != null) recreateHologram();
         Bukkit.getScheduler().runTaskTimer(this, this::recoverPrices, RECOVERY_INTERVAL_TICKS, RECOVERY_INTERVAL_TICKS);
+        if (getConfig().getBoolean("discord.bot.enabled", false)) {
+            String token = getConfig().getString("discord.bot.token", "").trim();
+            String guildId = getConfig().getString("discord.bot.guild-id", "").trim();
+            if (token.isEmpty() || guildId.isEmpty()) {
+                getLogger().severe("Discord bot is enabled but discord.bot.token or discord.bot.guild-id is missing. Bot not started.");
+            } else {
+                discordBot = new AutoMarketDiscordBot(this, token, guildId);
+                discordBot.start();
+            }
+        }
         getLogger().info("AutoMarket enabled. /automarket; admin: /automarket givechest");
         discord.send("Plugin started", "Version: " + getDescription().getVersion() + "\nStatus: Online");
     }
@@ -139,6 +153,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
         }
         sessions.clear();
         if (discord != null) discord.shutdown();
+        if (discordBot != null) discordBot.shutdown();
         if (marketSaveTask != null) marketSaveTask.cancel();
         marketSaveTask = null;
         if (marketLoaded) saveMarketNow();
@@ -776,6 +791,31 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
         return Double.isFinite(configured) && configured > 0 ? Math.max(minMultiplier(), configured) : Math.max(minMultiplier(), MAX_MULTIPLIER);
     }
     public double currentSellPrice(Material material) { return price(material); }
+
+    /** Returns the balance for an online player; null when the player is not online. */
+    public Double getOnlinePlayerBalance(String playerName) {
+        Player player = Bukkit.getPlayerExact(playerName);
+        return player == null || economy == null ? null : economy.getBalance(player);
+    }
+
+    public String formatCurrency(double amount) {
+        return economy == null ? String.format(Locale.US, "%.2f", amount) : economy.format(amount);
+    }
+
+    /** Compact, main-thread market snapshot for Discord replies. */
+    public List<String> getDiscordMarketSnapshot() {
+        List<Material> featured = List.of(Material.DIAMOND, Material.EMERALD, Material.IRON_INGOT,
+                Material.GOLD_INGOT, Material.NETHERITE_INGOT, Material.ANCIENT_DEBRIS);
+        List<String> lines = new ArrayList<>();
+        for (Material material : featured) {
+            double value = price(material);
+            if (value > 0) lines.add("**" + material.name() + "** - " + formatCurrency(value) + " each");
+        }
+        return lines;
+    }
+
+    public int getDiscordOnlineCount() { return Bukkit.getOnlinePlayers().size(); }
+    public int getDiscordMaxPlayers() { return Bukkit.getMaxPlayers(); }
 
     private double price(Material m) {
         double base = basePrice(m);
