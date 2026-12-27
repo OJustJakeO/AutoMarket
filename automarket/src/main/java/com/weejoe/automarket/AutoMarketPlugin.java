@@ -80,6 +80,9 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
         getConfig().addDefault("discord.bot.enabled", false);
         getConfig().addDefault("discord.bot.token", "");
         getConfig().addDefault("discord.bot.guild-id", "");
+        getConfig().addDefault("discord.bot.big-sales-channel-id", "1391099980546052156");
+        getConfig().addDefault("discord.bot.logs-channel-id", "1576243513035726919");
+        getConfig().addDefault("discord.bot.big-sale-threshold", 100000.0);
         getConfig().addDefault("market.min-multiplier", MIN_MULTIPLIER);
         getConfig().addDefault("market.max-multiplier", MAX_MULTIPLIER);
         getConfig().addDefault("market.frozen", false);
@@ -513,6 +516,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
             for (int slot = 0; slot < MARKET_MIN_SLOTS; slot++) inv.setItem(slot, null);
             unsold.forEach(it -> giveOrDrop(p, it));
             recordTransaction(p, payout, quantities);
+            if (discordBot != null) discordBot.publishSale(p.getName(), payout, quantities);
             if (!quantities.isEmpty()) {
                 quantities.forEach(this::applySupplyPressure);
                 saveMarket();
