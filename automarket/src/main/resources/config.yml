@@ -5,6 +5,16 @@ discord:
   webhook-url: ""
   # Send price movement notifications only for changes of at least this percentage.
   price-alert-percent: 5.0
+  # Optional full Discord bot (separate from webhook notifications).
+  bot:
+    enabled: false
+    # Create a bot in https://discord.com/developers/applications and keep this token private.
+    token: ""
+    # Restrict slash commands to one Discord server (guild) for instant registration.
+    guild-id: ""
+    big-sales-channel-id: "1391099980546052156"
+    logs-channel-id: "1576243513035726919"
+    big-sale-threshold: 100000.0
 
 # Global price multiplier bounds and market pause controls.
 market:
