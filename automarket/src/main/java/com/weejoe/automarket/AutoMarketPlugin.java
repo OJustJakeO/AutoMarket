@@ -52,6 +52,11 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
     private static final double MIN_MULTIPLIER = 0.10, MAX_MULTIPLIER = 2.50;
     private static final long RECOVERY_INTERVAL_TICKS = 20L * 60L * 5L;
     private static final double RECOVERY_STEP = 0.015;
+    private static final Set<String> COMMON_LOW_VALUE_MATERIALS = Set.of(
+            "STONE", "COBBLESTONE", "MOSSY_COBBLESTONE", "GRANITE", "DIORITE",
+            "ANDESITE", "DEEPSLATE", "COBBLED_DEEPSLATE", "TUFF", "CALCITE",
+            "DIRT", "COARSE_DIRT", "ROOTED_DIRT", "GRASS_BLOCK", "PODZOL", "MYCELIUM",
+            "SAND", "RED_SAND", "GRAVEL", "NETHERRACK");
     private Economy economy;
     private DiscordWebhook discord;
     private PhoenixCratesMarket phoenixMarket;
@@ -65,6 +70,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
     private boolean marketLoaded;
     private boolean chestLoaded;
     private org.bukkit.scheduler.BukkitTask marketSaveTask;
+    private final Object marketWriteLock = new Object();
     private final List<UUID> hologramIds = new ArrayList<>();
     private boolean marketFrozen;
     private NpcShopManager npcShop;
@@ -142,7 +148,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
         if (marketSaveTask != null) marketSaveTask.cancel();
         marketSaveTask = null;
         if (marketLoaded) saveMarketNow();
-        if (npcShop != null) npcShop.saveProfiles();
+        if (npcShop != null) npcShop.saveProfilesNow();
         if (chestLoaded) saveChest();
         removeHologram();
     }
@@ -326,7 +332,8 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
     }
 
     @EventHandler public void onClick(InventoryClickEvent e) {
-        Inventory top = e.getView().getTopInventory(); if (!sessions.containsValue(top)) return;
+        Inventory top = e.getView().getTopInventory();
+        if (!(e.getWhoClicked() instanceof Player viewer) || sessions.get(viewer.getUniqueId()) != top) return;
         if (e.getClickedInventory() == top) {
             int slot = e.getRawSlot();
             if (slot >= 45 || e.getClick().isKeyboardClick() || e.getClick().isCreativeAction()) { e.setCancelled(true); }
@@ -757,10 +764,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
         if (n.contains("PLANKS") || n.endsWith("_LOG") || n.endsWith("_WOOD") || n.endsWith("_STEM") || n.endsWith("_HYPHAE")) return 0.8;
         // Explicit common blocks only: broad "STONE" matching incorrectly caught
         // Redstone, Glowstone, End Stone, Blackstone and Sandstone variants.
-        if (Set.of("STONE", "COBBLESTONE", "MOSSY_COBBLESTONE", "GRANITE", "DIORITE",
-                "ANDESITE", "DEEPSLATE", "COBBLED_DEEPSLATE", "TUFF", "CALCITE",
-                "DIRT", "COARSE_DIRT", "ROOTED_DIRT", "GRASS_BLOCK", "PODZOL", "MYCELIUM",
-                "SAND", "RED_SAND", "GRAVEL", "NETHERRACK").contains(n)) return 0.12;
+        if (COMMON_LOW_VALUE_MATERIALS.contains(n)) return 0.12;
         if (m.isEdible()) return 0.5 + (m.getMaxStackSize() <= 16 ? 1.0 : 0.2);
 
         // Ordinary tools and one-off utility items have a modest floor.
@@ -883,21 +887,30 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
 
     private void saveMarket() {
         if (marketSaveTask != null) marketSaveTask.cancel();
-        // Coalesce bursts of sales into one small market.yml write.
+        // Coalesce bursts of sales, snapshot Bukkit-owned state on the main thread,
+        // then perform YAML serialization and disk I/O asynchronously.
         marketSaveTask = Bukkit.getScheduler().runTaskLater(this, () -> {
             marketSaveTask = null;
-            saveMarketNow();
+            Map<Material, Double> snapshot = new EnumMap<>(market);
+            Bukkit.getScheduler().runTaskAsynchronously(this, () -> writeMarketSnapshot(snapshot));
         }, 40L);
     }
 
     private void saveMarketNow() {
-        if (!getDataFolder().exists()) getDataFolder().mkdirs();
-        YamlConfiguration saved = new YamlConfiguration();
-        market.forEach((material, multiplier) -> saved.set("prices." + material.name(), multiplier));
-        try {
-            saved.save(new File(getDataFolder(), "market.yml"));
-        } catch (IOException ex) {
-            getLogger().severe("Could not save market.yml: " + ex.getMessage());
+        Map<Material, Double> snapshot = new EnumMap<>(market);
+        writeMarketSnapshot(snapshot);
+    }
+
+    private void writeMarketSnapshot(Map<Material, Double> snapshot) {
+        synchronized (marketWriteLock) {
+            if (!getDataFolder().exists()) getDataFolder().mkdirs();
+            YamlConfiguration saved = new YamlConfiguration();
+            snapshot.forEach((material, multiplier) -> saved.set("prices." + material.name(), multiplier));
+            try {
+                saved.save(new File(getDataFolder(), "market.yml"));
+            } catch (IOException ex) {
+                getLogger().severe("Could not save market.yml: " + ex.getMessage());
+            }
         }
     }
     private void loadChest() {
