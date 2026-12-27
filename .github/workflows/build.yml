@@ -2,7 +2,7 @@ name: Build AutoMarket
 
 on:
   push:
-    branches: [main, feature/discord-integration, fix/discord-bot-notifications]
+    branches: [main, feature/discord-integration]
   pull_request:
     branches: [main, feature/discord-integration]
   workflow_dispatch:
