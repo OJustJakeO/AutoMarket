@@ -49,6 +49,12 @@ final class DiscordWebhook {
     }
 
     private void post(String title, String message) {
+        // When the full bot is enabled, route all existing market/status alerts through it.
+        // This keeps the webhook as a fallback only when bot mode is disabled.
+        if (plugin.getConfig().getBoolean("discord.bot.enabled", false)) {
+            AutoMarketDiscordBot.publishMarketEvent(plugin, title, message);
+            return;
+        }
         if (!plugin.getConfig().getBoolean("discord.enabled", false) || !configured()) return;
         String url = plugin.getConfig().getString("discord.webhook-url", "");
         String safeTitle = title == null || title.isBlank() ? "Market event" : title;
