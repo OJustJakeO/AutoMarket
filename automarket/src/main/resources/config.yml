@@ -1,4 +1,9 @@
 # AutoMarket configuration
+# Branded support notice shown only to server operators and AutoMarket admins when they join.
+branding:
+  admin-join-notice: true
+  admin-join-message: "&6AutoMarket &7loaded &8• &eMade by FishCrazy004 &8• &7Any issues? Contact &bjust_jake &7on Discord"
+
 # Keep your Discord webhook URL private. Never post it in chat or commit it to GitHub.
 discord:
   enabled: false
