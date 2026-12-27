@@ -124,15 +124,26 @@ final class AutoMarketDiscordBot extends ListenerAdapter {
                 return;
             }
             EmbedBuilder embed = new EmbedBuilder().setColor(eventColor(event[0]))
-                    .setTitle("AutoMarket  •  " + event[0])
-                    .setDescription(event[1].isBlank() ? "\\u200b" : event[1])
-                    .setAuthor("✦ AUTO MARKET  /  LIVE SERVER")
-                    .setFooter("AutoMarket • v" + plugin.getDescription().getVersion() + " • Market activity")
+                    .setAuthor("✦ AUTO MARKET  /  THE GRAND EXCHANGE")
+                    .setTitle(eventIcon(event[0]) + "  " + event[0].toUpperCase(Locale.ROOT))
+                    .setDescription("**THE MARKET LEDGER**\\n" + (event[1].isBlank() ? "\\u200b" : event[1]))
+                    .addField("SERVER", "Live • " + Bukkit.getMinecraftVersion(), true)
+                    .setFooter("✦ AUTO MARKET  •  v" + plugin.getDescription().getVersion() + "  •  OFFICIAL MARKET NOTICE")
                     .setTimestamp(java.time.Instant.now());
             channel.sendMessageEmbeds(embed.build()).queue(
                     ignored -> {},
                     error -> plugin.getLogger().warning("Could not publish Discord market notification: " + error.getClass().getSimpleName()));
         }
+    }
+
+    private String eventIcon(String title) {
+        String value = title.toLowerCase(Locale.ROOT);
+        if (value.contains("start") || value.contains("connect")) return "🟢";
+        if (value.contains("stop") || value.contains("disconnect")) return "🔴";
+        if (value.contains("price") || value.contains("upgrade") || value.contains("downgrade")
+                || value.contains("increase") || value.contains("decrease")) return "📈";
+        if (value.contains("fail") || value.contains("error") || value.contains("warning")) return "⚠️";
+        return "📜";
     }
 
     private int eventColor(String title) {
@@ -149,19 +160,25 @@ final class AutoMarketDiscordBot extends ListenerAdapter {
         JDA current = jda;
         if (current == null) return;
         String itemSummary = quantities.entrySet().stream()
-                .map(entry -> entry.getValue() + "x " + entry.getKey().name())
-                .reduce((a, b) -> a + ", " + b).orElse("Custom items");
-        String amount = plugin.formatCurrency(payout);
+                .map(entry -> materialIcon(entry.getKey()) + "  **" + entry.getValue() + "x "
+                        + entry.getKey().name().replace('_', ' ') + "**")
+                .reduce((a, b) -> a + "\\n" + b).orElse("Special or custom market goods");
         String safeItems = itemSummary.length() > 1024 ? itemSummary.substring(0, 1021) + "..." : itemSummary;
-        if (payout >= bigSaleThreshold && !bigSalesChannelId.isBlank()) {
+        String amount = plugin.formatCurrency(payout);
+        boolean legendary = payout >= bigSaleThreshold;
+        if (legendary && !bigSalesChannelId.isBlank()) {
             TextChannel channel = current.getTextChannelById(bigSalesChannelId);
             if (channel != null) {
-                EmbedBuilder embed = new EmbedBuilder().setColor(new Color(241, 190, 65))
-                        .setTitle("🐉 BIG SALE ALERT!")
-                        .setDescription("**" + playerName + "** just made a huge sale!")
-                        .addField("💰 Total payout", "**" + amount + "**", true)
-                        .addField("📦 Items sold", safeItems, false)
-                        .setFooter("AutoMarket • Server Economy")
+                EmbedBuilder embed = new EmbedBuilder()
+                        .setColor(new Color(241, 190, 65))
+                        .setAuthor("✦ AUTO MARKET  /  THE GRAND EXCHANGE")
+                        .setTitle("🐉  LEGENDARY SALE • BIG SALE ALERT")
+                        .setDescription("## " + playerName + " has struck gold!\\nA monumental trade has just been completed.")
+                        .addField("💰  TOTAL FORTUNE", "## " + amount, true)
+                        .addField("🏷️  MARKET STATUS", "LEGENDARY", true)
+                        .addField("📦  GOODS TRADED", safeItems, false)
+                        .addField("✨  EXCHANGE", "AutoMarket Server Economy", true)
+                        .setFooter("✦ THE GRAND EXCHANGE  •  AutoMarket v" + plugin.getDescription().getVersion())
                         .setTimestamp(java.time.Instant.now());
                 channel.sendMessageEmbeds(embed.build()).queue(ignored -> {},
                         error -> plugin.getLogger().warning("Could not publish big-sale announcement: " + error.getClass().getSimpleName()));
@@ -170,14 +187,33 @@ final class AutoMarketDiscordBot extends ListenerAdapter {
         if (!logsChannelId.isBlank()) {
             TextChannel logs = current.getTextChannelById(logsChannelId);
             if (logs != null) {
-                EmbedBuilder audit = new EmbedBuilder().setColor(new Color(70, 130, 180))
-                        .setTitle("AutoMarket • Sale transaction")
-                        .addField("Player", playerName, true).addField("Payout", amount, true)
-                        .addField("Items", safeItems, false).setTimestamp(java.time.Instant.now());
+                EmbedBuilder audit = new EmbedBuilder()
+                        .setColor(legendary ? new Color(241, 190, 65) : new Color(119, 86, 190))
+                        .setAuthor("✦ AUTO MARKET  /  TRANSACTION LEDGER")
+                        .setTitle(legendary ? "👑  LEGENDARY TRADE RECORDED" : "💎  MARKET TRADE CONFIRMED")
+                        .setDescription("A trade has been securely recorded in the server economy.")
+                        .addField("👤  TRADER", playerName, true)
+                        .addField("💷  PAYOUT", amount, true)
+                        .addField("📦  ITEMS", safeItems, false)
+                        .setFooter("✦ PRIVATE MARKET LEDGER  •  AutoMarket v" + plugin.getDescription().getVersion())
+                        .setTimestamp(java.time.Instant.now());
                 logs.sendMessageEmbeds(audit.build()).queue(ignored -> {},
                         error -> plugin.getLogger().warning("Could not publish sale audit log: " + error.getClass().getSimpleName()));
             } else plugin.getLogger().warning("Logs channel not found. Check discord.bot.logs-channel-id.");
         }
+    }
+
+    private String materialIcon(Material material) {
+        String name = material.name();
+        if (name.contains("DIAMOND")) return "💎";
+        if (name.contains("EMERALD")) return "🟢";
+        if (name.contains("GOLD")) return "🪙";
+        if (name.contains("IRON")) return "⚙️";
+        if (name.contains("NETHERITE") || name.contains("ANCIENT_DEBRIS")) return "🔥";
+        if (name.contains("DRAGON")) return "🐉";
+        if (name.contains("TOTEM")) return "✨";
+        if (name.contains("ENDER")) return "🟣";
+        return "📦";
     }
 
     private String priceReply(String input) {
