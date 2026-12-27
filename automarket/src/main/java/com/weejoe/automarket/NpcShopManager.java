@@ -409,7 +409,11 @@ public final class NpcShopManager implements Listener {
 
     private Map<UUID, Map<Material, Profile>> snapshotProfiles() {
         Map<UUID, Map<Material, Profile>> snapshot = new HashMap<>();
-        profiles.forEach((uuid, items) -> snapshot.put(uuid, new EnumMap<>(items)));
+        profiles.forEach((uuid, items) -> {
+            Map<Material, Profile> itemCopy = new EnumMap<>(Material.class);
+            itemCopy.putAll(items);
+            snapshot.put(uuid, itemCopy);
+        });
         return snapshot;
     }
 
