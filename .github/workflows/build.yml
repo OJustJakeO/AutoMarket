@@ -7,8 +7,9 @@ on:
     branches: [main, feature/discord-integration]
   workflow_dispatch:
 
+# PR builds need read access only. Release publishing gets write access in its own job.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -28,7 +29,7 @@ jobs:
         with:
           gradle-version: current
 
-      - name: Build plugin
+      - name: Build and test plugin
         run: gradle -p automarket clean build -PbuildNumber=${GITHUB_RUN_NUMBER}
 
       - name: Upload built JAR
@@ -37,14 +38,28 @@ jobs:
           name: AutoMarket-discord-build
           path: automarket/build/libs/AutoMarket-0.2.1-build*.jar
           if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download built JAR
+        uses: actions/download-artifact@v4
+        with:
+          name: AutoMarket-discord-build
+          path: automarket/build/libs
+
       - name: Publish direct JAR download
-        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_NUMBER: ${{ github.run_number }}
         run: |
           JAR_FILE="$(find automarket/build/libs -maxdepth 1 -name 'AutoMarket-0.2.1-build*.jar' -print -quit)"
           test -n "$JAR_FILE"
+          test "${JAR_FILE##*.}" = "jar"
           TAG="automarket-build-${RUN_NUMBER}"
           gh release create "$TAG" "$JAR_FILE" \
             --repo "$GITHUB_REPOSITORY" \
