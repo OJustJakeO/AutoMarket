@@ -8,6 +8,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.configuration.file.YamlConfiguration;
 
 import java.io.File;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
@@ -17,6 +18,7 @@ import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.HexFormat;
+import java.util.regex.Matcher;
 import java.util.concurrent.CompletableFuture;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
@@ -113,8 +115,13 @@ final class AutoMarketUpdater {
                 throw new IllegalStateException("Release asset URL is not an approved AutoMarket GitHub download.");
             }
 
-            String digest = selected.has("digest") && !selected.get("digest").isJsonNull()
-                    ? selected.get("digest").getAsString() : null;
+            if (!selected.has("digest") || selected.get("digest").isJsonNull()) {
+                throw new IllegalStateException("GitHub did not provide a SHA-256 digest for this release asset; refusing an unverifiable update.");
+            }
+            String digest = selected.get("digest").getAsString();
+            if (!digest.matches("sha256:[0-9a-fA-F]{64}")) {
+                throw new IllegalStateException("GitHub returned an invalid SHA-256 digest for the release asset.");
+            }
             return new Release(version, tag, uri, expectedName, size, digest);
         } catch (Exception exception) {
             throw new IllegalStateException("Could not read the latest stable release: " + exception.getMessage(), exception);
@@ -130,27 +137,28 @@ final class AutoMarketUpdater {
                 .GET()
                 .build();
 
-        return client.sendAsync(request, java.net.http.HttpResponse.BodyHandlers.ofByteArray())
+        return client.sendAsync(request, java.net.http.HttpResponse.BodyHandlers.ofInputStream())
                 .thenAccept(response -> {
                     if (response.statusCode() != 200) {
+                        try { response.body().close(); } catch (Exception ignored) { }
                         throw new IllegalStateException("GitHub asset download returned HTTP " + response.statusCode());
                     }
-                    byte[] bytes = response.body();
-                    if (bytes.length != release.size || bytes.length == 0 || bytes.length > MAX_JAR_SIZE) {
-                        throw new IllegalStateException("Downloaded JAR size did not match the published release asset.");
+                    try (InputStream stream = response.body()) {
+                        byte[] bytes = stream.readNBytes(Math.toIntExact(release.size) + 1);
+                        if (bytes.length != release.size) {
+                            throw new IllegalStateException("Downloaded JAR size did not match the published release asset.");
+                        }
+                        verifyDigest(bytes, release.digest);
+                        stageUpdate(bytes, release);
+                    } catch (Exception exception) {
+                        throw new IllegalStateException("Could not safely read the downloaded release JAR: " + exception.getMessage(), exception);
                     }
-                    verifyDigest(bytes, release.digest);
-                    stageUpdate(bytes, release);
                 });
     }
 
     private void verifyDigest(byte[] bytes, String digest) {
-        if (digest == null || digest.isBlank()) {
-            plugin.getLogger().warning("This release does not publish a SHA-256 asset digest; validating the JAR structure instead.");
-            return;
-        }
-        if (!digest.startsWith("sha256:")) {
-            throw new IllegalStateException("Release asset uses an unsupported checksum format.");
+        if (digest == null || !digest.matches("sha256:[0-9a-fA-F]{64}")) {
+            throw new IllegalStateException("A valid GitHub SHA-256 digest is required; refusing to install an unverifiable JAR.");
         }
         try {
             byte[] actual = MessageDigest.getInstance("SHA-256").digest(bytes);
@@ -217,9 +225,8 @@ final class AutoMarketUpdater {
         File activeJar = plugin.getPluginJarFile();
         if (pluginFolder == null || !pluginFolder.isDirectory() || activeJar == null) return;
         File[] files = pluginFolder.listFiles((directory, name) ->
-                name.toLowerCase(java.util.Locale.ROOT).startsWith("automarket-")
-                        && name.toLowerCase(java.util.Locale.ROOT).endsWith(".jar")
-                        && !name.equals(activeJar.getName()));
+                OWNED_JAR_PATTERN.matcher(name).matches()
+                        && !name.equalsIgnoreCase(activeJar.getName()));
         if (files == null) return;
         for (File file : files) {
             try {
@@ -231,7 +238,7 @@ final class AutoMarketUpdater {
         }
     }
 
-    private int compareVersions(String left, String right) {
+    static int compareVersions(String left, String right) {
         String[] a = left.split("\\.");
         String[] b = right.replaceFirst("^[vV]", "").split("\\.");
         int length = Math.max(a.length, b.length);
