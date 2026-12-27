@@ -516,6 +516,21 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
             for (int slot = 0; slot < MARKET_MIN_SLOTS; slot++) inv.setItem(slot, null);
             unsold.forEach(it -> giveOrDrop(p, it));
             recordTransaction(p, payout, quantities);
+            // Public in-game shout-outs are only for a single item type whose combined
+            // value reaches the configured headline threshold. Mixed-item sales stay quiet.
+            if (quantities.size() == 1) {
+                Map.Entry<Material, Integer> headlineItem = quantities.entrySet().iterator().next();
+                double itemValue = bulkSaleValue(price(headlineItem.getKey()), headlineItem.getValue());
+                double announcementThreshold = getConfig().getDouble("announcements.single-item-threshold", 10000.0);
+                if (Double.isFinite(itemValue) && itemValue >= announcementThreshold) {
+                    Bukkit.broadcastMessage(ChatColor.DARK_PURPLE + "" + ChatColor.BOLD + "✦ AUTO MARKET "
+                            + ChatColor.GOLD + "✦ " + ChatColor.LIGHT_PURPLE + p.getName()
+                            + ChatColor.WHITE + " sold " + ChatColor.AQUA + headlineItem.getValue() + "x "
+                            + ChatColor.GOLD + headlineItem.getKey().name()
+                            + ChatColor.WHITE + " for " + ChatColor.GREEN + ChatColor.BOLD + formatCurrency(itemValue)
+                            + ChatColor.DARK_PURPLE + ChatColor.BOLD + " ✦");
+                }
+            }
             if (discordBot != null) discordBot.publishSale(p.getName(), payout, quantities);
             if (!quantities.isEmpty()) {
                 quantities.forEach(this::applySupplyPressure);
