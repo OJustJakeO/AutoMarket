@@ -5,7 +5,7 @@ AutoMarket is a Vault-backed, automatic player sell market with a spawn selling 
 ## Commands
 - `/automarket` - open the selling GUI
 - `/automarket givechest` - admin-only special Spawn Sell chest
-- `/automarket price <material>` - current unit price
+- `/automarket price <material>` - baseline, multiplier, ChestShop observations and final unit price
 - `/automarket market` - brief market status
 - `/automarket reload` - reload saved market data
 - `/automarket history` - show your 10 most recent recorded sales
@@ -35,10 +35,11 @@ AutoMarket is a Vault-backed, automatic player sell market with a spawn selling 
 - Player buying profiles persist in `npc-buying-profiles.yml`.
 - Shulker boxes and bundles can be sold by contents; the container is returned and unsellable contents are preserved.
 - Discord webhook alerts for significant price upgrades/downgrades and important errors; individual sales are not broadcast.
-- ChestShop prices are cached by material and its loaded-chunk index is built in small tick batches.
+- ChestShop prices are cached by material and its loaded-chunk index is built in small tick batches. Its median buy price is only used after at least three shops are observed, and its influence is clamped between 0.5x and 2.5x.
 - Price snapshot per transaction; deposit is attempted before clearing sell inventory.
-- Rarity- and effort-based estimated baseline values for ordinary vanilla items (for example, candles remain cheap while the Dragon Egg, Elytra, Trident and Nether Star are valuable).
+- Rarity- and effort-based estimated baseline values for ordinary vanilla items, with explicit material classifications and separate Netherite scrap, ingot, block, template and equipment values.
 - Global supply pressure and bounded price multipliers apply to ordinary material sales; prices recover toward baseline every five minutes while below baseline.
+- Progressive bulk pricing is calculated across the total quantity of each material in a transaction: first 64 at 100%, next 192 at 85%, next 256 at 70%, and remaining units at 55%. Splitting stacks or using containers does not bypass the tiers. PhoenixCrates-priced rewards remain on their separate rarity price.
 - PhoenixCrates reward fingerprints retain their independent drop-chance pricing, including the existing £1,000,000 ceiling. Exact configured custom reward items can be sold at their crate rarity price even when their underlying material is excluded from ordinary trading.
 - Items with custom names, lore, enchantments, or plugin PDC are rejected unless they match a configured PhoenixCrates reward fingerprint. Containers are processed by their contents.
 - Market multipliers persist in `plugins/AutoMarket/market.yml`; the market chest location and Discord settings remain in `plugins/AutoMarket/config.yml`.
