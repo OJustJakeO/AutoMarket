@@ -353,7 +353,14 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
                 moveShiftClickedItem(e.getClickedInventory(), e.getSlot(), top);
             }
         }
-        Bukkit.getScheduler().runTask(this, () -> { if (sessions.containsValue(top)) refreshSellButton(top); });
+        boolean refreshNeeded = (e.getClickedInventory() == top && e.getRawSlot() >= 0 && e.getRawSlot() < MARKET_MIN_SLOTS)
+                || (e.getClickedInventory() != null && e.getClickedInventory() != top && e.isShiftClick());
+        if (refreshNeeded) {
+            UUID viewerId = viewer.getUniqueId();
+            Bukkit.getScheduler().runTask(this, () -> {
+                if (sessions.get(viewerId) == top) refreshSellButton(top);
+            });
+        }
     }
 
     private void moveShiftClickedItem(Inventory source, int sourceSlot, Inventory target) {
@@ -393,7 +400,8 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
     }
 
     @EventHandler public void onDrag(InventoryDragEvent e) {
-        Inventory top = e.getView().getTopInventory(); if (!sessions.containsValue(top)) return;
+        Inventory top = e.getView().getTopInventory();
+        if (!(e.getWhoClicked() instanceof Player viewer) || sessions.get(viewer.getUniqueId()) != top) return;
         for (int raw : e.getRawSlots()) if (raw >= 45 && raw < 54) { e.setCancelled(true); return; }
     }
 
