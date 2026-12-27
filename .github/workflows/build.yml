@@ -2,7 +2,7 @@ name: Build AutoMarket
 
 on:
   push:
-    branches: [main]
+    branches: [main, feature/discord-integration]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -31,6 +31,12 @@ jobs:
       - name: Build plugin
         run: gradle -p automarket clean build -PbuildNumber=${GITHUB_RUN_NUMBER}
 
+      - name: Upload built JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: AutoMarket-discord-build
+          path: automarket/build/libs/AutoMarket-0.2.1-build*.jar
+          if-no-files-found: error
       - name: Publish direct JAR download
         if: github.event_name == 'push'
         env:
