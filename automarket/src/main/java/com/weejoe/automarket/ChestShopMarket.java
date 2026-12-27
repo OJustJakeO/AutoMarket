@@ -233,6 +233,15 @@ final class ChestShopMarket implements Listener {
         return shops.size();
     }
 
+    int getObservationCount(Material material) {
+        Map<String, ShopObservation> observations = shopsByMaterial.get(material);
+        return observations == null ? 0 : observations.size();
+    }
+
+    Double getMedianBuyPrice(Material material) {
+        return getObservationCount(material) < 3 ? null : medianBuyPriceByMaterial.get(material);
+    }
+
     private ShopObservation removeShop(String shopKey) {
         ShopObservation removed = shops.remove(shopKey);
         if (removed != null) {
@@ -270,14 +279,15 @@ final class ChestShopMarket implements Listener {
     }
 
     double adjustedPrice(Material material, double basePrice, double currentPrice) {
-        Double median = medianBuyPriceByMaterial.get(material);
-        if (median == null || basePrice <= 0) return currentPrice;
+        Double median = getMedianBuyPrice(material);
+        if (median == null || basePrice <= 0 || currentPrice <= 0) return currentPrice;
 
-        // Cached median: price lookups are O(1), not a scan and sort of every shop.
-        double marketTarget = Math.min(median * 0.85, basePrice * 2.5);
-        double currentMultiplier = currentPrice / basePrice;
-        double result = marketTarget * currentMultiplier;
-        return Math.max(0.000001, result);
+        // Require three independent shop observations and bound the external
+        // influence so one unusual or manipulated shop cannot dominate pricing.
+        double adjustmentFactor = (median * 0.85) / basePrice;
+        adjustmentFactor = Math.max(0.50, Math.min(2.50, adjustmentFactor));
+        double result = currentPrice * adjustmentFactor;
+        return Double.isFinite(result) && result > 0 ? result : currentPrice;
     }
 
     private record ShopObservation(Material material, double buyPricePerItem, int stackAmount) { }
