@@ -37,8 +37,9 @@ AutoMarket is a Vault-backed, automatic player sell market with a spawn selling 
 - Discord webhook alerts for significant price upgrades/downgrades and important errors; individual sales are not broadcast.
 - ChestShop prices are cached by material and its loaded-chunk index is built in small tick batches.
 - Price snapshot per transaction; deposit is attempted before clearing sell inventory.
-- Material-based estimated base values with global supply pressure and bounded price multipliers.
-- Prices recover toward baseline every five minutes while below baseline.
+- Rarity- and effort-based estimated baseline values for ordinary vanilla items (for example, candles remain cheap while the Dragon Egg, Elytra, Trident and Nether Star are valuable).
+- Global supply pressure and bounded price multipliers apply to ordinary material sales; prices recover toward baseline every five minutes while below baseline.
+- PhoenixCrates reward fingerprints retain their independent drop-chance pricing, including the existing £1,000,000 ceiling. Exact configured custom reward items can be sold at their crate rarity price even when their underlying material is excluded from ordinary trading.
 - Items with custom names, lore, enchantments, or plugin PDC are rejected unless they match a configured PhoenixCrates reward fingerprint. Containers are processed by their contents.
 - Market multipliers persist in `plugins/AutoMarket/market.yml`; the market chest location and Discord settings remain in `plugins/AutoMarket/config.yml`.
 - Market data saves are coalesced for two seconds after price changes to avoid repeated disk writes during bursts.
@@ -59,4 +60,4 @@ GitHub Actions compiles the plugin using Java 25. CI confirms compilation, but i
 Use **Actions → Stable AutoMarket Release → Run workflow** on the default branch and enter a numeric version (for example `0.2.2`). The workflow publishes a direct JAR asset as a stable GitHub Release. Automated builds remain prereleases.
 
 ## Pricing caveat
-Automatic base prices are heuristics, not an economic oracle. Plugin-added items are not automatically valued unless Bukkit registers them as Materials. Start with low balances and test sale limits on a staging server.
+Automatic base prices are estimates and should be play-tested on a staging server. PhoenixCrates can be matched exactly when a reward has distinguishing metadata. A plain vanilla reward (for example, an unmodified diamond) is indistinguishable from the same item obtained normally; assigning that material the crate rarity price would also make every ordinary item of that material sell at that price. To price vanilla crate rewards independently, PhoenixCrates must tag those reward stacks with a unique persistent item marker that AutoMarket can recognise.
