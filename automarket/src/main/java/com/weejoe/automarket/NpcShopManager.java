@@ -21,6 +21,7 @@ import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.persistence.PersistentDataType;
 
 import java.io.File;
@@ -39,6 +40,8 @@ public final class NpcShopManager implements Listener {
     private final Map<UUID, Inventory> menus = new HashMap<>();
     private final Map<UUID, Map<Material, Profile>> profiles = new HashMap<>();
     private final File profileFile;
+    private BukkitTask profileSaveTask;
+    private final Object profileWriteLock = new Object();
 
     private record Profile(double multiplier, long lastBuy) {}
 
@@ -389,17 +392,41 @@ public final class NpcShopManager implements Listener {
     }
 
     public void saveProfiles() {
-        YamlConfiguration yaml = new YamlConfiguration();
-        profiles.forEach((uuid, items) -> items.forEach((material, profile) -> {
-            String path = uuid + "." + material.name();
-            yaml.set(path + ".multiplier", profile.multiplier());
-            yaml.set(path + ".last-buy", profile.lastBuy());
-        }));
-        try {
-            if (!plugin.getDataFolder().exists()) plugin.getDataFolder().mkdirs();
-            yaml.save(profileFile);
-        } catch (IOException ex) {
-            plugin.getLogger().warning("Could not save NPC buying profiles: " + ex.getMessage());
+        if (profileSaveTask != null) profileSaveTask.cancel();
+        // Coalesce frequent purchases and keep YAML serialization and disk I/O off-thread.
+        profileSaveTask = Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            profileSaveTask = null;
+            Map<UUID, Map<Material, Profile>> snapshot = snapshotProfiles();
+            Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> writeProfiles(snapshot));
+        }, 40L);
+    }
+
+    void saveProfilesNow() {
+        if (profileSaveTask != null) profileSaveTask.cancel();
+        profileSaveTask = null;
+        writeProfiles(snapshotProfiles());
+    }
+
+    private Map<UUID, Map<Material, Profile>> snapshotProfiles() {
+        Map<UUID, Map<Material, Profile>> snapshot = new HashMap<>();
+        profiles.forEach((uuid, items) -> snapshot.put(uuid, new EnumMap<>(items)));
+        return snapshot;
+    }
+
+    private void writeProfiles(Map<UUID, Map<Material, Profile>> snapshot) {
+        synchronized (profileWriteLock) {
+            YamlConfiguration yaml = new YamlConfiguration();
+            snapshot.forEach((uuid, items) -> items.forEach((material, profile) -> {
+                String path = uuid + "." + material.name();
+                yaml.set(path + ".multiplier", profile.multiplier());
+                yaml.set(path + ".last-buy", profile.lastBuy());
+            }));
+            try {
+                if (!plugin.getDataFolder().exists()) plugin.getDataFolder().mkdirs();
+                yaml.save(profileFile);
+            } catch (IOException ex) {
+                plugin.getLogger().warning("Could not save NPC buying profiles: " + ex.getMessage());
+            }
         }
     }
 
