@@ -71,3 +71,7 @@ npc-shop:
     STRING: 1.5
     BUCKET: 6.0
     WATER_BUCKET: 7.0
+
+# Automatic stable-release updates. Updates are staged for the next server restart.
+updater:
+  enabled: true
