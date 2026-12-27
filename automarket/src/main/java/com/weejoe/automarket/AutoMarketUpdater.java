@@ -191,6 +191,16 @@ final class AutoMarketUpdater {
                 Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
             }
             cleanupOldPluginJars();
+            try {
+                Path noticeFile = plugin.getDataFolder().toPath().resolve("pending-update-notice.txt");
+                Files.createDirectories(plugin.getDataFolder().toPath());
+                Files.writeString(noticeFile, release.version, StandardCharsets.UTF_8,
+                        java.nio.file.StandardOpenOption.CREATE,
+                        java.nio.file.StandardOpenOption.TRUNCATE_EXISTING,
+                        java.nio.file.StandardOpenOption.WRITE);
+            } catch (Exception noticeException) {
+                plugin.getLogger().warning("Update was staged, but the OP notification could not be saved: " + noticeException.getMessage());
+            }
             plugin.getLogger().info("AutoMarket " + release.version + " has been staged. It will replace the current JAR on the next server restart.");
         } catch (Exception exception) {
             throw new IllegalStateException("Could not stage AutoMarket update: " + exception.getMessage(), exception);
