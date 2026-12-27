@@ -18,7 +18,6 @@ import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.HexFormat;
-import java.util.regex.Matcher;
 import java.util.concurrent.CompletableFuture;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
@@ -28,6 +27,7 @@ final class AutoMarketUpdater {
     private static final String RELEASE_API =
             "https://api.github.com/repos/OJustJakeO/AutoMarket/releases/latest";
     private static final Pattern VERSION_PATTERN = Pattern.compile("v?[0-9]+(?:\\.[0-9]+)*");
+    private static final Pattern OWNED_JAR_PATTERN = Pattern.compile("(?i)^AutoMarket-[0-9]+(?:\\.[0-9]+)*-build[0-9A-Za-z._-]+\\.jar$");
     private static final long MAX_JAR_SIZE = 100L * 1024L * 1024L;
 
     private final AutoMarketPlugin plugin;
