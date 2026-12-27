@@ -7,6 +7,8 @@ import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import net.dv8tion.jda.api.EmbedBuilder;
 import java.awt.Color;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import net.dv8tion.jda.api.events.session.ReadyEvent;
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
@@ -21,6 +23,7 @@ import java.util.Locale;
 
 /** Discord slash-command bridge. Bukkit/Vault access is always marshalled to the server thread. */
 final class AutoMarketDiscordBot extends ListenerAdapter {
+    private static final Map<AutoMarketPlugin, AutoMarketDiscordBot> INSTANCES = new ConcurrentHashMap<>();
     private final AutoMarketPlugin plugin;
     private final String token;
     private final String guildId;
@@ -28,6 +31,8 @@ final class AutoMarketDiscordBot extends ListenerAdapter {
     private final String logsChannelId;
     private final double bigSaleThreshold;
     private volatile JDA jda;
+    private volatile boolean ready;
+    private final ConcurrentLinkedQueue<String[]> pendingMarketEvents = new ConcurrentLinkedQueue<>();
 
     AutoMarketDiscordBot(AutoMarketPlugin plugin, String token, String guildId) {
         this.plugin = plugin;
@@ -36,6 +41,7 @@ final class AutoMarketDiscordBot extends ListenerAdapter {
         this.bigSalesChannelId = plugin.getConfig().getString("discord.bot.big-sales-channel-id", "").trim();
         this.logsChannelId = plugin.getConfig().getString("discord.bot.logs-channel-id", "").trim();
         this.bigSaleThreshold = plugin.getConfig().getDouble("discord.bot.big-sale-threshold", 100000.0);
+        INSTANCES.put(plugin, this);
     }
 
     void start() {
@@ -55,6 +61,8 @@ final class AutoMarketDiscordBot extends ListenerAdapter {
             return;
         }
 
+        ready = true;
+        flushMarketEvents();
         guild.updateCommands().addCommands(
                 Commands.slash("price", "Check the current AutoMarket sell price")
                         .addOption(OptionType.STRING, "item", "Minecraft material, e.g. DIAMOND", true),
@@ -87,6 +95,53 @@ final class AutoMarketDiscordBot extends ListenerAdapter {
             }
             hook.sendMessage(response).queue();
         }));
+    }
+
+    /** Routes legacy webhook-style market/status events through the bot logs channel. */
+    static void publishMarketEvent(AutoMarketPlugin plugin, String title, String message) {
+        AutoMarketDiscordBot bot = INSTANCES.get(plugin);
+        if (bot == null) {
+            plugin.getLogger().warning("Discord bot notifications are enabled, but the bot instance is unavailable.");
+            return;
+        }
+        bot.enqueueMarketEvent(title, message);
+    }
+
+    private void enqueueMarketEvent(String title, String message) {
+        pendingMarketEvents.add(new String[]{title == null ? "Market event" : title,
+                message == null ? "" : message});
+        if (ready) flushMarketEvents();
+    }
+
+    private void flushMarketEvents() {
+        if (!ready || jda == null) return;
+        String[] event;
+        while ((event = pendingMarketEvents.poll()) != null) {
+            TextChannel channel = jda.getTextChannelById(logsChannelId);
+            if (channel == null) {
+                plugin.getLogger().warning("Discord logs channel not found or inaccessible. Check discord.bot.logs-channel-id and bot permissions.");
+                pendingMarketEvents.add(event);
+                return;
+            }
+            EmbedBuilder embed = new EmbedBuilder().setColor(eventColor(event[0]))
+                    .setTitle("AutoMarket  •  " + event[0])
+                    .setDescription(event[1].isBlank() ? "\\u200b" : event[1])
+                    .setAuthor("✦ AUTO MARKET  /  LIVE SERVER")
+                    .setFooter("AutoMarket • v" + plugin.getDescription().getVersion() + " • Market activity")
+                    .setTimestamp(java.time.Instant.now());
+            channel.sendMessageEmbeds(embed.build()).queue(
+                    ignored -> {},
+                    error -> plugin.getLogger().warning("Could not publish Discord market notification: " + error.getClass().getSimpleName()));
+        }
+    }
+
+    private int eventColor(String title) {
+        String value = title.toLowerCase(Locale.ROOT);
+        if (value.contains("fail") || value.contains("error") || value.contains("warning")) return 0xE74C3C;
+        if (value.contains("downgrade") || value.contains("decrease")) return 0xE67E22;
+        if (value.contains("upgrade") || value.contains("increase")) return 0x2ECC71;
+        if (value.contains("started") || value.contains("connected")) return 0x2ECC71;
+        return 0x9B59B6;
     }
 
     /** Publishes successful sales to configured channels. Called on the Bukkit server thread. */
@@ -163,6 +218,8 @@ final class AutoMarketDiscordBot extends ListenerAdapter {
     void shutdown() {
         JDA current = jda;
         jda = null;
+        ready = false;
+        INSTANCES.remove(plugin, this);
         if (current != null) current.shutdownNow();
     }
 }
