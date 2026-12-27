@@ -80,3 +80,5 @@ npc-shop:
 # Automatic stable-release updates. Updates are staged for the next server restart.
 updater:
   enabled: true
+  # Shown once in chat to the first OP who joins after an update JAR has been downloaded.
+  admin-notify-message: "&a[AutoMarket] &fA new release ({version}) has been downloaded and is ready to install on the next server restart."
