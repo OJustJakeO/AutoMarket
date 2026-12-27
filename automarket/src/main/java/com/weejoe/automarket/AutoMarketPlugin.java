@@ -107,6 +107,9 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
         npcPrices.forEach((material, price) -> getConfig().addDefault("npc-shop.prices." + material, price));
         getConfig().options().copyDefaults(true);
         saveConfig();
+        if (getConfig().getBoolean("updater.enabled", true)) {
+            new AutoMarketUpdater(this).checkForUpdates();
+        }
         discord = new DiscordWebhook(this);
         controlKey = new NamespacedKey(this, "control");
         chestKey = new NamespacedKey(this, "market_chest");
@@ -164,6 +167,8 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
         if (chestLoaded) saveChest();
         removeHologram();
     }
+
+    File getPluginJarFile() { return getFile(); }
 
     private boolean setupEconomy() {
         if (Bukkit.getPluginManager().getPlugin("Vault") == null) return false;
