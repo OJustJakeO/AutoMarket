@@ -31,6 +31,14 @@ jobs:
       - name: Build plugin
         run: gradle -p automarket clean build -PbuildNumber=${GITHUB_RUN_NUMBER}
 
+      - name: Upload JAR build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AutoMarket-performance-build
+          path: automarket/build/libs/AutoMarket-0.2.1-build*.jar
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Publish direct JAR download
         if: github.event_name == 'push'
         env:
