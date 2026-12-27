@@ -364,6 +364,28 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
         message = message.replace("{plugin}", getDescription().getName())
                 .replace("{version}", getDescription().getVersion());
         player.sendMessage(ChatColor.translateAlternateColorCodes('&', message));
+        if (player.isOp()) {
+            notifyPendingUpdate(player);
+        }
+    }
+
+    private void notifyPendingUpdate(Player player) {
+        Path noticeFile = getDataFolder().toPath().resolve("pending-update-notice.txt");
+        if (!Files.isRegularFile(noticeFile)) return;
+        try {
+            String downloadedVersion = Files.readString(noticeFile, StandardCharsets.UTF_8).trim();
+            Files.delete(noticeFile);
+            if (downloadedVersion.isEmpty()) downloadedVersion = "a newer version";
+            String updateMessage = getConfig().getString(
+                    "updater.admin-notify-message",
+                    "&a[AutoMarket] &fA new release ({version}) has been downloaded and is ready to install on the next server restart."
+            );
+            updateMessage = updateMessage.replace("{version}", downloadedVersion)
+                    .replace("{installed}", getDescription().getVersion());
+            player.sendMessage(ChatColor.translateAlternateColorCodes('&', updateMessage));
+        } catch (IOException exception) {
+            getLogger().warning("Could not read or clear the pending update notice: " + exception.getMessage());
+        }
     }
 
     @EventHandler public void onClick(InventoryClickEvent e) {
