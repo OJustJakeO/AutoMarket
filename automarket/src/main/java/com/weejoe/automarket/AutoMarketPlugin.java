@@ -424,11 +424,12 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
 
     private boolean sellable(ItemStack item, double cratePrice) {
         Material material = item.getType();
-        if (basePrice(material) <= 0) return false;
         // Prevent container-content duplication and custom metadata price exploits.
         if (isSellContainer(item)) return false;
-        // Only exact configured PhoenixCrates reward fingerprints may bypass metadata restrictions.
+        // An exact configured PhoenixCrates reward may be sellable even when its
+        // material is excluded from ordinary trading (for example, a rare Elytra).
         if (cratePrice > 0.0) return true;
+        if (basePrice(material) <= 0) return false;
         if (item.hasItemMeta()) {
             ItemMeta meta = item.getItemMeta();
             if (meta.hasDisplayName() || meta.hasLore() || meta.hasEnchants() || meta.getPersistentDataContainer().getKeys().size() > 0) return false;
@@ -655,23 +656,72 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
         });
     }
 
+    /**
+     * Estimated baseline value for ordinary vanilla items. Values represent effort
+     * and scarcity, not player demand; the global market multiplier handles demand.
+     */
     private double basePrice(Material m) {
         if (!m.isItem() || m.isAir()) return 0;
         String n = m.name();
-        if (n.contains("SPAWN_EGG") || n.contains("ELYTRA") || n.contains("TOTEM") || n.contains("COMMAND_BLOCK") || n.contains("BARRIER") || n.contains("BEDROCK") || n.contains("END_PORTAL")) return 0;
-        if (n.contains("NETHERITE")) return 150;
-        if (n.contains("ANCIENT_DEBRIS")) return 80;
-        if (n.contains("DIAMOND")) return n.contains("ORE") ? 32 : (n.contains("SWORD") || n.contains("PICKAXE") || n.contains("AXE") || n.contains("SHOVEL") || n.contains("HOE") || n.contains("HELMET") || n.contains("CHESTPLATE") || n.contains("LEGGINGS") || n.contains("BOOTS") ? 42 : 7);
-        if (n.contains("EMERALD")) return n.contains("ORE") ? 25 : 5;
-        if (n.contains("GOLD")) return n.contains("ORE") ? 9 : 2.5;
-        if (n.contains("IRON")) return n.contains("ORE") ? 6 : 1.8;
-        if (n.contains("COPPER")) return n.contains("ORE") ? 2.2 : 0.5;
+
+        // Items that should never enter the player sell market.
+        if (n.contains("SPAWN_EGG") || n.equals("COMMAND_BLOCK") || n.equals("CHAIN_COMMAND_BLOCK")
+                || n.equals("REPEATING_COMMAND_BLOCK") || n.equals("BARRIER") || n.equals("BEDROCK")
+                || n.contains("END_PORTAL") || n.equals("STRUCTURE_BLOCK") || n.equals("STRUCTURE_VOID")
+                || n.equals("JIGSAW") || n.equals("KNOWLEDGE_BOOK")) return 0;
+
+        // Extremely scarce exploration and boss rewards.
+        if (n.equals("DRAGON_EGG")) return 5000.0;
+        if (n.equals("ELYTRA")) return 1200.0;
+        if (n.equals("NETHER_STAR")) return 650.0;
+        if (n.equals("TRIDENT")) return 450.0;
+        if (n.equals("BEACON")) return 500.0;
+        if (n.equals("TOTEM_OF_UNDYING")) return 300.0;
+        if (n.equals("ENCHANTED_GOLDEN_APPLE")) return 250.0;
+        if (n.equals("HEART_OF_THE_SEA")) return 100.0;
+        if (n.equals("WITHER_SKELETON_SKULL")) return 90.0;
+        if (n.equals("SHULKER_SHELL")) return 25.0;
+        if (n.equals("NAUTILUS_SHELL")) return 8.0;
+
+        // Netherite progression and other difficult mining materials.
+        if (n.contains("NETHERITE")) return 250.0;
+        if (n.equals("ANCIENT_DEBRIS")) return 100.0;
+        if (n.equals("OBSIDIAN") || n.equals("CRYING_OBSIDIAN")) return 4.0;
+
+        // Ores and refined resources.
+        if (n.equals("DIAMOND_ORE") || n.equals("DEEPSLATE_DIAMOND_ORE")) return 65.0;
+        if (n.equals("DIAMOND_BLOCK")) return 450.0;
+        if (n.equals("DIAMOND")) return 50.0;
+        if (n.startsWith("DIAMOND_")) return 55.0;
+        if (n.equals("EMERALD_ORE") || n.equals("DEEPSLATE_EMERALD_ORE")) return 30.0;
+        if (n.equals("EMERALD_BLOCK")) return 180.0;
+        if (n.equals("EMERALD")) return 20.0;
+        if (n.contains("GOLD_ORE")) return 12.0;
+        if (n.equals("GOLD_BLOCK")) return 90.0;
+        if (n.equals("GOLD_INGOT")) return 10.0;
+        if (n.equals("RAW_GOLD")) return 8.0;
+        if (n.equals("GOLD_NUGGET")) return 1.0;
+        if (n.contains("IRON_ORE")) return 7.0;
+        if (n.equals("IRON_BLOCK")) return 63.0;
+        if (n.equals("IRON_INGOT")) return 8.0;
+        if (n.equals("RAW_IRON")) return 6.0;
+        if (n.equals("IRON_NUGGET")) return 0.8;
+        if (n.contains("COPPER_ORE")) return 2.5;
+        if (n.equals("COPPER_BLOCK")) return 22.5;
+        if (n.equals("COPPER_INGOT")) return 2.5;
+        if (n.equals("RAW_COPPER")) return 2.0;
         if (n.contains("REDSTONE") || n.contains("LAPIS") || n.contains("AMETHYST")) return 2.0;
-        if (n.contains("OBSIDIAN")) return 3.0;
-        if (m.isEdible()) return 0.5 + (m.getMaxStackSize() <= 16 ? 1.0 : 0.2);
-        if (n.contains("LOG") || n.contains("WOOD") || n.contains("PLANKS")) return 0.8;
-        if (n.contains("STONE") || n.contains("COBBLESTONE") || n.contains("DIRT") || n.contains("SAND") || n.contains("GRAVEL")) return 0.12;
+
+        // Easy-to-farm and easy-to-craft goods stay deliberately cheap.
+        if (n.contains("CANDLE")) return 0.15;
         if (n.equals("STICK")) return 0.03;
+        if (n.equals("TORCH") || n.equals("PAPER") || n.equals("BOWL")) return 0.08;
+        if (n.contains("PLANKS") || n.endsWith("_LOG") || n.endsWith("_WOOD") || n.endsWith("_STEM") || n.endsWith("_HYPHAE")) return 0.8;
+        if (n.contains("STONE") || n.contains("COBBLESTONE") || n.contains("DIRT")
+                || n.contains("SAND") || n.contains("GRAVEL") || n.contains("NETHERRACK")) return 0.12;
+        if (m.isEdible()) return 0.5 + (m.getMaxStackSize() <= 16 ? 1.0 : 0.2);
+
+        // Ordinary tools and one-off utility items have a modest floor.
         if (m.getMaxStackSize() == 1) return 1.5;
         return 0.25;
     }
