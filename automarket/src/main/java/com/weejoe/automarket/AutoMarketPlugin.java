@@ -23,6 +23,7 @@ import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
@@ -346,6 +347,23 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
         ));
         b.setItemMeta(meta);
         inv.setItem(SELL_SLOT, b);
+    }
+
+    @EventHandler
+    public void onAdminJoin(PlayerJoinEvent event) {
+        Player player = event.getPlayer();
+        if (!getConfig().getBoolean("branding.admin-join-notice", true)
+                || (!player.isOp() && !player.hasPermission("automarket.admin"))) {
+            return;
+        }
+
+        String message = getConfig().getString(
+                "branding.admin-join-message",
+                "&6AutoMarket &7loaded &8• &eMade by FishCrazy004 &8• &7Any issues? Contact &bjust_jake &7on Discord"
+        );
+        message = message.replace("{plugin}", getDescription().getName())
+                .replace("{version}", getDescription().getVersion());
+        player.sendMessage(ChatColor.translateAlternateColorCodes('&', message));
     }
 
     @EventHandler public void onClick(InventoryClickEvent e) {
