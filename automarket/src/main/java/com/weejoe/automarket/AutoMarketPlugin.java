@@ -180,7 +180,20 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
         if (args.length > 0 && args[0].equalsIgnoreCase("price")) {
             if (args.length < 2) { sender.sendMessage("Usage: /automarket price <material>"); return true; }
             Material m = Material.matchMaterial(args[1]); if (m == null) { sender.sendMessage(ChatColor.RED + "Unknown material."); return true; }
-            sender.sendMessage(ChatColor.GREEN + m.name() + " currently sells for " + economy.format(price(m)) + " each."); return true;
+            double baseline = basePrice(m);
+            if (baseline <= 0) { sender.sendMessage(ChatColor.RED + m.name() + " is not ordinarily sellable."); return true; }
+            double multiplier = market.getOrDefault(m, 1.0);
+            double current = price(m);
+            sender.sendMessage(ChatColor.GOLD + "AutoMarket price breakdown: " + ChatColor.WHITE + m.name());
+            sender.sendMessage(ChatColor.GRAY + "Baseline: " + economy.format(baseline));
+            sender.sendMessage(ChatColor.GRAY + "Market multiplier: " + String.format(Locale.US, "%.3f", multiplier) + "x");
+            if (chestShopMarket != null) {
+                int shops = chestShopMarket.getObservationCount(m);
+                Double median = chestShopMarket.getMedianBuyPrice(m);
+                sender.sendMessage(ChatColor.GRAY + "ChestShop shops: " + shops + (median == null ? " (not enough shops)" : " | median buy price: " + economy.format(median)));
+            }
+            sender.sendMessage(ChatColor.GREEN + "Final sell price: " + economy.format(current) + " each.");
+            return true;
         }
         if (args.length > 0 && args[0].equalsIgnoreCase("history")) {
             if (!(sender instanceof Player p)) { sender.sendMessage("Players only."); return true; }
@@ -278,22 +291,27 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
     }
 
     private void refreshSellButton(Inventory inv) {
-        double total = 0;
+        final double[] totalHolder = {0.0};
+        Map<Material, Integer> ordinaryQuantities = new EnumMap<>(Material.class);
         for (int i = 0; i < MARKET_MIN_SLOTS; i++) {
             ItemStack it = inv.getItem(i);
             if (it == null || it.getType().isAir()) continue;
             if (isSellContainer(it)) {
                 for (ItemStack content : containerContents(it)) {
                     double cratePrice = cratePrice(content);
-                    if (sellable(content, cratePrice))
-                        total += (cratePrice > 0.0 ? cratePrice : price(content.getType())) * content.getAmount();
+                    if (!sellable(content, cratePrice)) continue;
+                    if (cratePrice > 0.0) total += cratePrice * content.getAmount();
+                    else ordinaryQuantities.merge(content.getType(), content.getAmount(), Integer::sum);
                 }
             } else {
                 double cratePrice = cratePrice(it);
-                if (sellable(it, cratePrice))
-                    total += (cratePrice > 0.0 ? cratePrice : price(it.getType())) * it.getAmount();
+                if (!sellable(it, cratePrice)) continue;
+                if (cratePrice > 0.0) total += cratePrice * it.getAmount();
+                else ordinaryQuantities.merge(it.getType(), it.getAmount(), Integer::sum);
             }
         }
+        ordinaryQuantities.forEach((material, amount) -> totalHolder[0] += bulkSaleValue(price(material), amount));
+        double total = totalHolder[0];
         ItemStack b = button(Material.EMERALD_BLOCK, ChatColor.GREEN + "✦ SELL ITEMS ✦", "sell");
         ItemMeta meta = b.getItemMeta();
         meta.setLore(List.of(
@@ -451,7 +469,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
                         double cratePrice = cratePrice(content);
                         if (!sellable(content, cratePrice)) { remaining.add(content.clone()); continue; }
                         addSaleItem(content, quantities, cratePrice > 0.0);
-                        payout += (cratePrice > 0.0 ? cratePrice : price(content.getType())) * content.getAmount();
+                        if (cratePrice > 0.0) payout += cratePrice * content.getAmount();
                     }
                     unsold.add(withContainerContents(item.clone(), remaining));
                     continue;
@@ -459,8 +477,12 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
                 double cratePrice = cratePrice(item);
                 if (!sellable(item, cratePrice)) { unsold.add(item.clone()); continue; }
                 addSaleItem(item, quantities, cratePrice > 0.0);
-                payout += (cratePrice > 0.0 ? cratePrice : price(item.getType())) * item.getAmount();
+                if (cratePrice > 0.0) payout += cratePrice * item.getAmount();
             }
+            // All ordinary items of the same material share one tier calculation,
+            // regardless of how many stacks or containers the player used.
+            for (Map.Entry<Material, Integer> entry : quantities.entrySet())
+                payout += bulkSaleValue(price(entry.getKey()), entry.getValue());
             if (!Double.isFinite(payout) || payout <= 0) {
                 p.sendMessage(ChatColor.YELLOW + "Nothing sellable in the chest menu.");
                 for (ItemStack item : unsold) {
@@ -683,8 +705,18 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
         if (n.equals("SHULKER_SHELL")) return 25.0;
         if (n.equals("NAUTILUS_SHELL")) return 8.0;
 
-        // Netherite progression and other difficult mining materials.
-        if (n.contains("NETHERITE")) return 250.0;
+        // Netherite progression: processed materials and finished gear have distinct values.
+        if (n.equals("NETHERITE_SCRAP")) return 40.0;
+        if (n.equals("NETHERITE_INGOT")) return 250.0;
+        if (n.equals("NETHERITE_BLOCK")) return 2250.0;
+        if (n.equals("NETHERITE_UPGRADE_SMITHING_TEMPLATE")) return 150.0;
+        if (n.equals("NETHERITE_SWORD") || n.equals("NETHERITE_AXE")) return 350.0;
+        if (n.equals("NETHERITE_PICKAXE")) return 375.0;
+        if (n.equals("NETHERITE_SHOVEL") || n.equals("NETHERITE_HOE")) return 250.0;
+        if (n.equals("NETHERITE_HELMET")) return 350.0;
+        if (n.equals("NETHERITE_CHESTPLATE")) return 450.0;
+        if (n.equals("NETHERITE_LEGGINGS")) return 400.0;
+        if (n.equals("NETHERITE_BOOTS")) return 300.0;
         if (n.equals("ANCIENT_DEBRIS")) return 100.0;
         if (n.equals("OBSIDIAN") || n.equals("CRYING_OBSIDIAN")) return 4.0;
 
@@ -717,8 +749,12 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
         if (n.equals("STICK")) return 0.03;
         if (n.equals("TORCH") || n.equals("PAPER") || n.equals("BOWL")) return 0.08;
         if (n.contains("PLANKS") || n.endsWith("_LOG") || n.endsWith("_WOOD") || n.endsWith("_STEM") || n.endsWith("_HYPHAE")) return 0.8;
-        if (n.contains("STONE") || n.contains("COBBLESTONE") || n.contains("DIRT")
-                || n.contains("SAND") || n.contains("GRAVEL") || n.contains("NETHERRACK")) return 0.12;
+        // Explicit common blocks only: broad "STONE" matching incorrectly caught
+        // Redstone, Glowstone, End Stone, Blackstone and Sandstone variants.
+        if (Set.of("STONE", "COBBLESTONE", "MOSSY_COBBLESTONE", "GRANITE", "DIORITE",
+                "ANDESITE", "DEEPSLATE", "COBBLED_DEEPSLATE", "TUFF", "CALCITE",
+                "DIRT", "COARSE_DIRT", "ROOTED_DIRT", "GRASS_BLOCK", "PODZOL", "MYCELIUM",
+                "SAND", "RED_SAND", "GRAVEL", "NETHERRACK").contains(n)) return 0.12;
         if (m.isEdible()) return 0.5 + (m.getMaxStackSize() <= 16 ? 1.0 : 0.2);
 
         // Ordinary tools and one-off utility items have a modest floor.
@@ -745,6 +781,27 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
         double adjusted = chestShopMarket == null ? current : chestShopMarket.adjustedPrice(m, base, current);
         return Double.isFinite(adjusted) && adjusted > 0 ? adjusted : current;
     }
+    /**
+     * Progressive bulk pricing for ordinary items. Quantities are aggregated per
+     * material across the entire transaction, so splitting stacks cannot bypass tiers.
+     */
+    private double bulkSaleValue(double unitPrice, int amount) {
+        if (!Double.isFinite(unitPrice) || unitPrice <= 0 || amount <= 0) return 0.0;
+        int remaining = amount;
+        double value = 0.0;
+        int full = Math.min(remaining, 64);
+        value += full * unitPrice;
+        remaining -= full;
+        int second = Math.min(remaining, 192);
+        value += second * unitPrice * 0.85;
+        remaining -= second;
+        int third = Math.min(remaining, 256);
+        value += third * unitPrice * 0.70;
+        remaining -= third;
+        if (remaining > 0) value += remaining * unitPrice * 0.55;
+        return value;
+    }
+
     private void applySupplyPressure(Material m, int amount) {
         if (marketFrozen) return;
         double oldPrice = price(m);
