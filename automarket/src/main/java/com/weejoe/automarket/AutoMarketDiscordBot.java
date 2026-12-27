@@ -3,6 +3,10 @@ package com.weejoe.automarket;
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.JDABuilder;
 import net.dv8tion.jda.api.entities.Guild;
+import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
+import net.dv8tion.jda.api.EmbedBuilder;
+import java.awt.Color;
+import java.util.Map;
 import net.dv8tion.jda.api.events.session.ReadyEvent;
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
@@ -20,12 +24,18 @@ final class AutoMarketDiscordBot extends ListenerAdapter {
     private final AutoMarketPlugin plugin;
     private final String token;
     private final String guildId;
+    private final String bigSalesChannelId;
+    private final String logsChannelId;
+    private final double bigSaleThreshold;
     private volatile JDA jda;
 
     AutoMarketDiscordBot(AutoMarketPlugin plugin, String token, String guildId) {
         this.plugin = plugin;
         this.token = token;
         this.guildId = guildId;
+        this.bigSalesChannelId = plugin.getConfig().getString("discord.bot.big-sales-channel-id", "").trim();
+        this.logsChannelId = plugin.getConfig().getString("discord.bot.logs-channel-id", "").trim();
+        this.bigSaleThreshold = plugin.getConfig().getDouble("discord.bot.big-sale-threshold", 100000.0);
     }
 
     void start() {
@@ -77,6 +87,42 @@ final class AutoMarketDiscordBot extends ListenerAdapter {
             }
             hook.sendMessage(response).queue();
         }));
+    }
+
+    /** Publishes successful sales to configured channels. Called on the Bukkit server thread. */
+    void publishSale(String playerName, double payout, Map<Material, Integer> quantities) {
+        JDA current = jda;
+        if (current == null) return;
+        String itemSummary = quantities.entrySet().stream()
+                .map(entry -> entry.getValue() + "x " + entry.getKey().name())
+                .reduce((a, b) -> a + ", " + b).orElse("Custom items");
+        String amount = plugin.formatCurrency(payout);
+        String safeItems = itemSummary.length() > 1024 ? itemSummary.substring(0, 1021) + "..." : itemSummary;
+        if (payout >= bigSaleThreshold && !bigSalesChannelId.isBlank()) {
+            TextChannel channel = current.getTextChannelById(bigSalesChannelId);
+            if (channel != null) {
+                EmbedBuilder embed = new EmbedBuilder().setColor(new Color(241, 190, 65))
+                        .setTitle("🐉 BIG SALE ALERT!")
+                        .setDescription("**" + playerName + "** just made a huge sale!")
+                        .addField("💰 Total payout", "**" + amount + "**", true)
+                        .addField("📦 Items sold", safeItems, false)
+                        .setFooter("AutoMarket • Server Economy")
+                        .setTimestamp(java.time.Instant.now());
+                channel.sendMessageEmbeds(embed.build()).queue(ignored -> {},
+                        error -> plugin.getLogger().warning("Could not publish big-sale announcement: " + error.getClass().getSimpleName()));
+            } else plugin.getLogger().warning("Big-sale channel not found. Check discord.bot.big-sales-channel-id.");
+        }
+        if (!logsChannelId.isBlank()) {
+            TextChannel logs = current.getTextChannelById(logsChannelId);
+            if (logs != null) {
+                EmbedBuilder audit = new EmbedBuilder().setColor(new Color(70, 130, 180))
+                        .setTitle("AutoMarket • Sale transaction")
+                        .addField("Player", playerName, true).addField("Payout", amount, true)
+                        .addField("Items", safeItems, false).setTimestamp(java.time.Instant.now());
+                logs.sendMessageEmbeds(audit.build()).queue(ignored -> {},
+                        error -> plugin.getLogger().warning("Could not publish sale audit log: " + error.getClass().getSimpleName()));
+            } else plugin.getLogger().warning("Logs channel not found. Check discord.bot.logs-channel-id.");
+        }
     }
 
     private String priceReply(String input) {
