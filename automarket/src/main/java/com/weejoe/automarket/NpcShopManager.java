@@ -90,6 +90,8 @@ public final class NpcShopManager implements Listener {
         materialKey = new NamespacedKey(plugin, "supply_material");
         profileFile = new File(plugin.getDataFolder(), "npc-buying-profiles.yml");
         loadProfiles();
+        // Keep the displayed per-item cooldown countdown current while a trader menu is open.
+        Bukkit.getScheduler().runTaskTimer(plugin, this::refreshOpenMenus, 20L, 20L);
     }
 
     public boolean handleCommand(org.bukkit.command.CommandSender sender, String[] args) {
@@ -243,12 +245,7 @@ public final class NpcShopManager implements Listener {
             ItemStack display = new ItemStack(material);
             ItemMeta meta = display.getItemMeta();
             meta.setDisplayName(ChatColor.YELLOW + pretty(material));
-            meta.setLore(List.of(
-                ChatColor.GRAY + "Price: " + economy.format(unitPrice(player.getUniqueId(), material)) + " each",
-                ChatColor.GREEN + "Click to buy 1",
-                ChatColor.AQUA + "Shift-click to buy up to 64",
-                ChatColor.DARK_GRAY + "Your price is personal and cools down"
-            ));
+            meta.setLore(itemLore(player, material));
             meta.getPersistentDataContainer().set(materialKey, PersistentDataType.STRING, material.name());
             display.setItemMeta(meta);
             inventory.setItem(firstSlot + index, display);
@@ -314,14 +311,54 @@ public final class NpcShopManager implements Listener {
         ItemStack item = menu.getItem(slot);
         if (item == null || !item.hasItemMeta()) return;
         ItemMeta meta = item.getItemMeta();
-        meta.setLore(List.of(
+        meta.setLore(itemLore(player, material));
+        item.setItemMeta(meta);
+        menu.setItem(slot, item);
+    }
+
+    private List<String> itemLore(Player player, Material material) {
+        return itemLore(player, material, System.currentTimeMillis());
+    }
+
+    private String cooldownText(Profile profile, long now) {
+        if (profile.lastBuy() <= 0) return "Ready";
+        long elapsed = Math.max(0L, now - profile.lastBuy());
+        long remaining = FULL_COOLDOWN_MS - elapsed;
+        if (remaining <= 0) return "Ready";
+        long totalSeconds = (remaining + 999L) / 1000L;
+        long minutes = totalSeconds / 60L;
+        long seconds = totalSeconds % 60L;
+        return String.format(Locale.ROOT, "%d:%02d", minutes, seconds);
+    }
+
+    private void refreshOpenMenus() {
+        long now = System.currentTimeMillis();
+        for (Map.Entry<UUID, Inventory> entry : menus.entrySet()) {
+            Player player = Bukkit.getPlayer(entry.getKey());
+            Inventory menu = entry.getValue();
+            if (player == null || !player.isOnline() || player.getOpenInventory().getTopInventory() != menu) continue;
+            for (int slot = 0; slot < menu.getSize(); slot++) {
+                ItemStack item = menu.getItem(slot);
+                if (item == null || !item.hasItemMeta()) continue;
+                String materialName = item.getItemMeta().getPersistentDataContainer()
+                        .get(materialKey, PersistentDataType.STRING);
+                if (materialName == null) continue;
+                Material material = Material.matchMaterial(materialName);
+                if (material == null) continue;
+                ItemMeta meta = item.getItemMeta();
+                meta.setLore(itemLore(player, material, now));
+                item.setItemMeta(meta);
+            }
+        }
+    }
+
+    private List<String> itemLore(Player player, Material material, long now) {
+        return List.of(
             ChatColor.GRAY + "Price: " + economy.format(unitPrice(player.getUniqueId(), material)) + " each",
             ChatColor.GREEN + "Click to buy 1",
             ChatColor.AQUA + "Shift-click to buy up to 64",
-            ChatColor.DARK_GRAY + "Your price is personal and cools down"
-        ));
-        item.setItemMeta(meta);
-        menu.setItem(slot, item);
+            ChatColor.DARK_GRAY + "Cooldown - " + cooldownText(profile(player.getUniqueId(), material), now)
+        );
     }
 
     private void buy(Player player, Material material, int requested) {
