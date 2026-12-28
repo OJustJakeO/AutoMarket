@@ -25,7 +25,7 @@ AutoMarket is a Vault-backed, automatic player sell market with a spawn selling 
 - One active market chest; admin can break and relocate it.
 - Floating ArmorStand label above the chest; recreated on enable/place and removed on break.
 - GUI has 45 item slots, a payout preview, sell and cancel buttons.
-- Static supply traders offer basic materials through a separate purchase GUI; stock is curated by trader type.
+- Static supply traders offer up to 18 curated items per trader type through a separate purchase GUI: lumber (logs, saplings and fuel), miner (stone, ores and mining materials), farmer (crops, seeds and produce), blacksmith (metals, tools and armour), and fisherman (fish, fishing gear and aquatic supplies).
 - AutoMarket traders use a tagged custom spawn exception so they can be placed in WorldGuard-protected spawn regions while natural and unrelated mob spawns remain subject to region flags.
 - NPC purchases use the same Vault economy as AutoMarket sales.
 - NPC base prices are separately configured under `npc-shop.prices.<MATERIAL>`; these fixed prices do not track global AutoMarket sell multipliers. If an item has no configured NPC price, the fallback is current sell price times `npc-shop.base-price-multiplier`.

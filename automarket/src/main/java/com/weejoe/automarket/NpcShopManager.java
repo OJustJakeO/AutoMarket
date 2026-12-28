@@ -42,18 +42,45 @@ public final class NpcShopManager implements Listener {
 
     private record Profile(double multiplier, long lastBuy) {}
 
+    // Keep each trader at or below the 18 available product slots in the shop GUI.
+    // All stock is ordinary, unmodified vanilla material and is priced through the existing
+    // AutoMarket/Vault pricing path, including the anti-arbitrage minimum sell margin.
     private static final Map<String, List<Material>> STOCK = Map.of(
-        "lumber", List.of(Material.OAK_LOG, Material.SPRUCE_LOG, Material.BIRCH_LOG, Material.JUNGLE_LOG,
+        "lumber", List.of(
+            Material.OAK_LOG, Material.SPRUCE_LOG, Material.BIRCH_LOG, Material.JUNGLE_LOG,
             Material.ACACIA_LOG, Material.DARK_OAK_LOG, Material.MANGROVE_LOG, Material.CHERRY_LOG,
-            Material.OAK_SAPLING, Material.SPRUCE_SAPLING, Material.BIRCH_SAPLING, Material.STICK),
-        "miner", List.of(Material.COBBLESTONE, Material.STONE, Material.COAL, Material.RAW_IRON,
-            Material.RAW_COPPER, Material.RAW_GOLD, Material.GRAVEL, Material.TORCH),
-        "farmer", List.of(Material.WHEAT, Material.WHEAT_SEEDS, Material.CARROT, Material.POTATO,
-            Material.BEETROOT, Material.BEETROOT_SEEDS, Material.SUGAR_CANE, Material.PUMPKIN_SEEDS),
-        "blacksmith", List.of(Material.IRON_INGOT, Material.IRON_NUGGET, Material.COPPER_INGOT,
-            Material.GOLD_INGOT, Material.STONE_PICKAXE, Material.IRON_PICKAXE, Material.IRON_AXE),
-        "fisherman", List.of(Material.FISHING_ROD, Material.COD, Material.SALMON,
-            Material.STRING, Material.BUCKET, Material.WATER_BUCKET)
+            Material.OAK_SAPLING, Material.SPRUCE_SAPLING, Material.BIRCH_SAPLING, Material.JUNGLE_SAPLING,
+            Material.ACACIA_SAPLING, Material.DARK_OAK_SAPLING, Material.MANGROVE_PROPAGULE,
+            Material.CHERRY_SAPLING, Material.STICK, Material.CHARCOAL
+        ),
+        "miner", List.of(
+            Material.COBBLESTONE, Material.STONE, Material.COAL, Material.RAW_IRON,
+            Material.RAW_COPPER, Material.RAW_GOLD, Material.GRAVEL, Material.TORCH,
+            Material.DEEPSLATE, Material.COBBLED_DEEPSLATE, Material.GRANITE, Material.DIORITE,
+            Material.ANDESITE, Material.REDSTONE, Material.LAPIS_LAZULI, Material.QUARTZ,
+            Material.OBSIDIAN, Material.GLOWSTONE_DUST
+        ),
+        "farmer", List.of(
+            Material.WHEAT, Material.WHEAT_SEEDS, Material.CARROT, Material.POTATO,
+            Material.BEETROOT, Material.BEETROOT_SEEDS, Material.SUGAR_CANE, Material.PUMPKIN_SEEDS,
+            Material.PUMPKIN, Material.MELON_SLICE, Material.MELON_SEEDS, Material.COCOA_BEANS,
+            Material.CACTUS, Material.BAMBOO, Material.SWEET_BERRIES, Material.EGG,
+            Material.HAY_BLOCK, Material.BREAD
+        ),
+        "blacksmith", List.of(
+            Material.IRON_INGOT, Material.IRON_NUGGET, Material.COPPER_INGOT, Material.GOLD_INGOT,
+            Material.STONE_PICKAXE, Material.IRON_PICKAXE, Material.IRON_AXE, Material.IRON_SWORD,
+            Material.SHIELD, Material.SHEARS, Material.FLINT_AND_STEEL, Material.CHAINMAIL_HELMET,
+            Material.CHAINMAIL_CHESTPLATE, Material.CHAINMAIL_LEGGINGS, Material.CHAINMAIL_BOOTS,
+            Material.ANVIL, Material.IRON_HOE, Material.IRON_SHOVEL
+        ),
+        "fisherman", List.of(
+            Material.FISHING_ROD, Material.COD, Material.SALMON, Material.STRING,
+            Material.BUCKET, Material.WATER_BUCKET, Material.PUFFERFISH, Material.TROPICAL_FISH,
+            Material.KELP, Material.DRIED_KELP, Material.INK_SAC, Material.GLOW_INK_SAC,
+            Material.NAUTILUS_SHELL, Material.PRISMARINE_SHARD, Material.PRISMARINE_CRYSTALS,
+            Material.SEAGRASS, Material.LILY_PAD, Material.SPONGE
+        )
     );
 
     public NpcShopManager(AutoMarketPlugin plugin, Economy economy) {
@@ -63,6 +90,8 @@ public final class NpcShopManager implements Listener {
         materialKey = new NamespacedKey(plugin, "supply_material");
         profileFile = new File(plugin.getDataFolder(), "npc-buying-profiles.yml");
         loadProfiles();
+        // Keep the displayed per-item cooldown countdown current while a trader menu is open.
+        Bukkit.getScheduler().runTaskTimer(plugin, this::refreshOpenMenus, 20L, 20L);
     }
 
     public boolean handleCommand(org.bukkit.command.CommandSender sender, String[] args) {
@@ -216,12 +245,7 @@ public final class NpcShopManager implements Listener {
             ItemStack display = new ItemStack(material);
             ItemMeta meta = display.getItemMeta();
             meta.setDisplayName(ChatColor.YELLOW + pretty(material));
-            meta.setLore(List.of(
-                ChatColor.GRAY + "Price: " + economy.format(unitPrice(player.getUniqueId(), material)) + " each",
-                ChatColor.GREEN + "Click to buy 1",
-                ChatColor.AQUA + "Shift-click to buy up to 64",
-                ChatColor.DARK_GRAY + "Your price is personal and cools down"
-            ));
+            meta.setLore(itemLore(player, material));
             meta.getPersistentDataContainer().set(materialKey, PersistentDataType.STRING, material.name());
             display.setItemMeta(meta);
             inventory.setItem(firstSlot + index, display);
@@ -287,14 +311,54 @@ public final class NpcShopManager implements Listener {
         ItemStack item = menu.getItem(slot);
         if (item == null || !item.hasItemMeta()) return;
         ItemMeta meta = item.getItemMeta();
-        meta.setLore(List.of(
+        meta.setLore(itemLore(player, material));
+        item.setItemMeta(meta);
+        menu.setItem(slot, item);
+    }
+
+    private List<String> itemLore(Player player, Material material) {
+        return itemLore(player, material, System.currentTimeMillis());
+    }
+
+    private String cooldownText(Profile profile, long now) {
+        if (profile.lastBuy() <= 0) return "Ready";
+        long elapsed = Math.max(0L, now - profile.lastBuy());
+        long remaining = FULL_COOLDOWN_MS - elapsed;
+        if (remaining <= 0) return "Ready";
+        long totalSeconds = (remaining + 999L) / 1000L;
+        long minutes = totalSeconds / 60L;
+        long seconds = totalSeconds % 60L;
+        return String.format(Locale.ROOT, "%d:%02d", minutes, seconds);
+    }
+
+    private void refreshOpenMenus() {
+        long now = System.currentTimeMillis();
+        for (Map.Entry<UUID, Inventory> entry : menus.entrySet()) {
+            Player player = Bukkit.getPlayer(entry.getKey());
+            Inventory menu = entry.getValue();
+            if (player == null || !player.isOnline() || player.getOpenInventory().getTopInventory() != menu) continue;
+            for (int slot = 0; slot < menu.getSize(); slot++) {
+                ItemStack item = menu.getItem(slot);
+                if (item == null || !item.hasItemMeta()) continue;
+                String materialName = item.getItemMeta().getPersistentDataContainer()
+                        .get(materialKey, PersistentDataType.STRING);
+                if (materialName == null) continue;
+                Material material = Material.matchMaterial(materialName);
+                if (material == null) continue;
+                ItemMeta meta = item.getItemMeta();
+                meta.setLore(itemLore(player, material, now));
+                item.setItemMeta(meta);
+            }
+        }
+    }
+
+    private List<String> itemLore(Player player, Material material, long now) {
+        return List.of(
             ChatColor.GRAY + "Price: " + economy.format(unitPrice(player.getUniqueId(), material)) + " each",
             ChatColor.GREEN + "Click to buy 1",
             ChatColor.AQUA + "Shift-click to buy up to 64",
-            ChatColor.DARK_GRAY + "Your price is personal and cools down"
-        ));
-        item.setItemMeta(meta);
-        menu.setItem(slot, item);
+            ChatColor.DARK_GRAY + "Cooldown - " + cooldownText(profile(player.getUniqueId(), material), now)
+        );
     }
 
     private void buy(Player player, Material material, int requested) {
