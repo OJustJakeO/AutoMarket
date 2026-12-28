@@ -29,9 +29,8 @@ import java.util.*;
 
 public final class NpcShopManager implements Listener {
     private static final String TITLE_PREFIX = ChatColor.DARK_GREEN + "Supply Trader";
-    private static final long FULL_COOLDOWN_MS = 60L * 60L * 1000L;
+    private static final long DEFAULT_INFLATION_WINDOW_MS = 10L * 60L * 1000L;
     private static final double MAX_PERSONAL_MULTIPLIER = 4.0;
-    private static final double PRICE_INCREASE_PER_LOG_UNIT = 0.12;
     private final AutoMarketPlugin plugin;
     private final Economy economy;
     private final NamespacedKey npcKey;
@@ -40,7 +39,7 @@ public final class NpcShopManager implements Listener {
     private final Map<UUID, Map<Material, Profile>> profiles = new HashMap<>();
     private final File profileFile;
 
-    private record Profile(double multiplier, long lastBuy) {}
+    private record Profile(double multiplier, long lastBuy, double windowValue, int windowQuantity, long windowStart, int round) {}
 
     // Keep each trader at or below the 18 available product slots in the shop GUI.
     // All stock is ordinary, unmodified vanilla material and is priced through the existing
@@ -323,7 +322,7 @@ public final class NpcShopManager implements Listener {
     private String cooldownText(Profile profile, long now) {
         if (profile.lastBuy() <= 0) return "Ready";
         long elapsed = Math.max(0L, now - profile.lastBuy());
-        long remaining = FULL_COOLDOWN_MS - elapsed;
+        long remaining = cooldownDuration(profile.round()) - elapsed;
         if (remaining <= 0) return "Ready";
         long totalSeconds = (remaining + 999L) / 1000L;
         long minutes = totalSeconds / 60L;
@@ -419,12 +418,7 @@ public final class NpcShopManager implements Listener {
     private double unitPrice(UUID playerId, Material material) {
         double sellPrice = plugin.currentSellPrice(material);
         if (sellPrice <= 0) return 0;
-        double baseMultiplier = plugin.getConfig().getDouble("npc-shop.base-price-multiplier", 2.0);
-        if (!Double.isFinite(baseMultiplier) || baseMultiplier <= 0) baseMultiplier = 2.0;
-        double fallbackBase = sellPrice * baseMultiplier;
-        if (!Double.isFinite(fallbackBase) || fallbackBase <= 0) fallbackBase = sellPrice * 2.0;
-        double configuredBase = plugin.getConfig().getDouble("npc-shop.prices." + material.name(), fallbackBase);
-        double base = configuredBase > 0 && Double.isFinite(configuredBase) ? configuredBase : fallbackBase;
+        double base = baseUnitPrice(material);
         double configuredMargin = plugin.getConfig().getDouble("npc-shop.minimum-sell-margin", 1.15);
         double minimumMargin = Double.isFinite(configuredMargin) ? Math.max(1.0, Math.min(100.0, configuredMargin)) : 1.15;
         Profile profile = profile(playerId, material);
@@ -433,23 +427,68 @@ public final class NpcShopManager implements Listener {
     }
 
     private void increaseProfile(UUID playerId, Material material, int amount) {
+        long now = System.currentTimeMillis();
         Profile old = profile(playerId, material);
-        double cooled = cooledMultiplier(old, System.currentTimeMillis());
-        double increase = Math.log1p(amount) * PRICE_INCREASE_PER_LOG_UNIT;
+        long windowMs = Math.max(60_000L, plugin.getConfig().getLong("npc-shop.inflation.window-seconds", 600L) * 1000L);
+        boolean expiredWindow = old.windowStart() <= 0 || now - old.windowStart() >= windowMs;
+        double windowValue = expiredWindow ? 0.0 : old.windowValue();
+        int windowQuantity = expiredWindow ? 0 : old.windowQuantity();
+        long windowStart = expiredWindow ? now : old.windowStart();
+        windowValue += Math.max(0.0, baseUnitPrice(material)) * amount;
+        windowQuantity += amount;
+
+        double thresholdValue = Math.max(0.01, plugin.getConfig().getDouble("npc-shop.inflation.threshold-value", 64.0));
+        int minimumQuantity = Math.max(2, plugin.getConfig().getInt("npc-shop.inflation.minimum-quantity", 2));
+        double multiplier = old.multiplier();
+        long lastBuy = old.lastBuy();
+        int round = old.round();
+
+        // Both thresholds must be met: a single item can never trigger inflation.
+        if (windowQuantity >= minimumQuantity && windowValue >= thresholdValue) {
+            round = Math.min(5, round + 1);
+            multiplier = Math.min(MAX_PERSONAL_MULTIPLIER, 1.0 + (0.50 * round));
+            lastBuy = now;
+            windowValue = 0.0;
+            windowQuantity = 0;
+            windowStart = now;
+        }
         profiles.computeIfAbsent(playerId, ignored -> new EnumMap<>(Material.class))
-            .put(material, new Profile(Math.min(MAX_PERSONAL_MULTIPLIER, cooled + increase), System.currentTimeMillis()));
+            .put(material, new Profile(multiplier, lastBuy, windowValue, windowQuantity, windowStart, round));
+    }
+
+    private long cooldownDuration(int round) {
+        long minutes = switch (Math.max(1, Math.min(5, round))) {
+            case 1 -> 2L;
+            case 2 -> 5L;
+            case 3 -> 10L;
+            case 4 -> 15L;
+            default -> 20L;
+        };
+        return minutes * 60L * 1000L;
+    }
+
+    private double baseUnitPrice(Material material) {
+        double sellPrice = plugin.currentSellPrice(material);
+        if (sellPrice <= 0) return 0.0;
+        double baseMultiplier = plugin.getConfig().getDouble("npc-shop.base-price-multiplier", 2.0);
+        if (!Double.isFinite(baseMultiplier) || baseMultiplier <= 0) baseMultiplier = 2.0;
+        double fallbackBase = sellPrice * baseMultiplier;
+        if (!Double.isFinite(fallbackBase) || fallbackBase <= 0) fallbackBase = sellPrice * 2.0;
+        double configuredBase = plugin.getConfig().getDouble("npc-shop.prices." + material.name(), fallbackBase);
+        return configuredBase > 0 && Double.isFinite(configuredBase) ? configuredBase : fallbackBase;
     }
 
     private double cooledMultiplier(Profile profile, long now) {
         if (profile.lastBuy() <= 0) return 1.0;
         long elapsed = Math.max(0L, now - profile.lastBuy());
-        if (elapsed >= FULL_COOLDOWN_MS) return 1.0;
-        double fractionRemaining = 1.0 - elapsed / (double) FULL_COOLDOWN_MS;
+        long duration = cooldownDuration(profile.round());
+        if (elapsed >= duration) return 1.0;
+        double fractionRemaining = 1.0 - elapsed / (double) duration;
         return 1.0 + (profile.multiplier() - 1.0) * fractionRemaining;
     }
 
     private Profile profile(UUID playerId, Material material) {
-        return profiles.getOrDefault(playerId, Map.of()).getOrDefault(material, new Profile(1.0, 0L));
+        return profiles.getOrDefault(playerId, Map.of()).getOrDefault(material, new Profile(1.0, 0L, 0.0, 0, 0L, 0));
     }
 
     public void saveProfiles() {
@@ -458,6 +497,10 @@ public final class NpcShopManager implements Listener {
             String path = uuid + "." + material.name();
             yaml.set(path + ".multiplier", profile.multiplier());
             yaml.set(path + ".last-buy", profile.lastBuy());
+            yaml.set(path + ".window-value", profile.windowValue());
+            yaml.set(path + ".window-quantity", profile.windowQuantity());
+            yaml.set(path + ".window-start", profile.windowStart());
+            yaml.set(path + ".round", profile.round());
         }));
         try {
             if (!plugin.getDataFolder().exists()) plugin.getDataFolder().mkdirs();
@@ -482,7 +525,11 @@ public final class NpcShopManager implements Listener {
                 double multiplier = section.getDouble(materialName + ".multiplier", 1.0);
                 if (!Double.isFinite(multiplier) || multiplier < 1.0) multiplier = 1.0;
                 long lastBuy = Math.max(0L, section.getLong(materialName + ".last-buy", 0L));
-                map.put(material, new Profile(Math.min(MAX_PERSONAL_MULTIPLIER, multiplier), lastBuy));
+                double windowValue = Math.max(0.0, yaml.getDouble(uuidText + "." + materialName + ".window-value", 0.0));
+                int windowQuantity = Math.max(0, yaml.getInt(uuidText + "." + materialName + ".window-quantity", 0));
+                long windowStart = Math.max(0L, yaml.getLong(uuidText + "." + materialName + ".window-start", 0L));
+                int round = Math.max(0, Math.min(5, yaml.getInt(uuidText + "." + materialName + ".round", 0)));
+                map.put(material, new Profile(Math.min(MAX_PERSONAL_MULTIPLIER, multiplier), lastBuy, windowValue, windowQuantity, windowStart, round));
             }
             profiles.put(uuid, map);
         }

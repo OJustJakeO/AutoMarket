@@ -34,6 +34,15 @@ npc-shop:
   base-price-multiplier: 2.0
   # Purchase price cannot fall below current AutoMarket sell price x this margin.
   minimum-sell-margin: 1.15
+  # Fair-use inflation: purchases accumulate per player and material inside this rolling window.
+  inflation:
+    # A single item never triggers inflation: minimum-quantity is clamped to at least 2.
+    # The baseline value is calculated from the configured NPC unit price for that material.
+    threshold-value: 64.0
+    minimum-quantity: 2
+    window-seconds: 600
+    # Each threshold crossed raises the price by another 50% of base (up to the internal cap).
+    # Cooldowns for rounds 1-5 are 2, 5, 10, 15 and 20 minutes respectively.
   prices:
     OAK_LOG: 2.0
     SPRUCE_LOG: 2.0
