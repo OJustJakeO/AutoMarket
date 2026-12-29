@@ -552,7 +552,11 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
         if (basePrice(material) <= 0) return false;
         if (item.hasItemMeta()) {
             ItemMeta meta = item.getItemMeta();
-            if (meta.hasDisplayName() || meta.hasLore() || meta.hasEnchants() || meta.getPersistentDataContainer().getKeys().size() > 0) return false;
+            // Vanilla enchanted equipment remains ordinary market stock. Enchantments
+            // alone do not make an item a PhoenixCrates/custom reward; custom names,
+            // lore and persistent data still require an exact configured reward match.
+            if (meta.hasDisplayName() || meta.hasLore()
+                    || meta.getPersistentDataContainer().getKeys().size() > 0) return false;
         }
         return true;
     }
