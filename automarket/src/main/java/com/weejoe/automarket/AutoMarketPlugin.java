@@ -559,7 +559,8 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
         if (isSellContainer(item)) return false;
         if (cratePrice > 0.0) return true;
         // Unknown/unmatched custom items are valued only from prices.json.
-        return priceCatalog != null && priceCatalog.itemSellPrice(item) > 0.0;
+        return basePrice(item.getType()) > 0.0
+                && priceCatalog != null && priceCatalog.itemSellPrice(item) > 0.0;
     }
 
     private void sell(Player p, Inventory inv) {
