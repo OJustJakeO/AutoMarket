@@ -314,25 +314,28 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
         item.setItemMeta(meta); return item;
     }
 
+    private void collectPreviewItems(ItemStack item, Map<Material, Integer> ordinaryQuantities,
+                                      double[] customTotal, int depth) {
+        if (item == null || item.getType().isAir()) return;
+        if (isSellContainer(item)) {
+            if (depth >= 8) return;
+            for (ItemStack content : containerContents(item))
+                collectPreviewItems(content, ordinaryQuantities, customTotal, depth + 1);
+            return;
+        }
+        double cratePrice = cratePrice(item);
+        if (!sellable(item, cratePrice)) return;
+        if (cratePrice > 0.0) customTotal[0] += cratePrice * item.getAmount();
+        else ordinaryQuantities.merge(item.getType(), item.getAmount(), Integer::sum);
+    }
+
     private void refreshSellButton(Inventory inv) {
         final double[] totalHolder = {0.0};
         Map<Material, Integer> ordinaryQuantities = new EnumMap<>(Material.class);
         for (int i = 0; i < MARKET_MIN_SLOTS; i++) {
-            ItemStack it = inv.getItem(i);
-            if (it == null || it.getType().isAir()) continue;
-            if (isSellContainer(it)) {
-                for (ItemStack content : containerContents(it)) {
-                    double cratePrice = cratePrice(content);
-                    if (!sellable(content, cratePrice)) continue;
-                    if (cratePrice > 0.0) totalHolder[0] += cratePrice * content.getAmount();
-                    else ordinaryQuantities.merge(content.getType(), content.getAmount(), Integer::sum);
-                }
-            } else {
-                double cratePrice = cratePrice(it);
-                if (!sellable(it, cratePrice)) continue;
-                if (cratePrice > 0.0) totalHolder[0] += cratePrice * it.getAmount();
-                else ordinaryQuantities.merge(it.getType(), it.getAmount(), Integer::sum);
-            }
+            ItemStack item = inv.getItem(i);
+            if (item != null && !item.getType().isAir())
+                collectPreviewItems(item, ordinaryQuantities, totalHolder, 0);
         }
         ordinaryQuantities.forEach((material, amount) -> totalHolder[0] += bulkSaleValue(price(material), amount));
         double total = totalHolder[0];
