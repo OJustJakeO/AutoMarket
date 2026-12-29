@@ -327,8 +327,18 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
         }
         double cratePrice = cratePrice(item);
         if (!sellable(item, cratePrice)) return;
-        if (cratePrice > 0.0) customTotal[0] += cratePrice * item.getAmount();
-        else ordinaryQuantities.merge(item.getType(), item.getAmount(), Integer::sum);
+        if (cratePrice > 0.0) {
+            customTotal[0] += cratePrice * item.getAmount();
+        } else if (!item.getEnchantments().isEmpty()) {
+            double itemPrice = priceCatalog.itemSellPrice(item);
+            double marketMultiplier = market.getOrDefault(item.getType(), 1.0);
+            if (!Double.isFinite(marketMultiplier) || marketMultiplier <= 0.0) marketMultiplier = 1.0;
+            customTotal[0] += itemPrice
+                    * Math.max(minMultiplier(), Math.min(maxMultiplier(), marketMultiplier))
+                    * item.getAmount();
+        } else {
+            ordinaryQuantities.merge(item.getType(), item.getAmount(), Integer::sum);
+        }
     }
 
     private void refreshSellButton(Inventory inv) {
