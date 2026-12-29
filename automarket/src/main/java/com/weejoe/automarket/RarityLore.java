@@ -1,7 +1,5 @@
 package com.weejoe.automarket;
 
-import org.bukkit.ChatColor;
-
 import java.util.List;
 import java.util.Locale;
 
@@ -31,9 +29,9 @@ final class RarityLore {
 
     private static String normalize(String line) {
         if (line == null || line.isBlank()) return "";
-        String translated = ChatColor.translateAlternateColorCodes('&', line);
-        String plain = ChatColor.stripColor(translated);
-        if (plain == null) return "";
+        // Remove legacy Bukkit colour/formatting codes without requiring Bukkit at
+        // test runtime. This also strips the repeated markers used by hex colours.
+        String plain = line.replaceAll("(?i)[&§][0-9A-FK-ORX]", "");
         String normalized = plain.trim().toUpperCase(Locale.ROOT);
         if (normalized.startsWith("RARITY:")) {
             normalized = normalized.substring("RARITY:".length()).trim();
