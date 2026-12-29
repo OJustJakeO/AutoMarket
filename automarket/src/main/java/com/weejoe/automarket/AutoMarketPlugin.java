@@ -459,7 +459,10 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
     private boolean isSellContainer(ItemStack item) {
         if (item == null || item.getType().isAir()) return false;
         Material m = item.getType();
-        return m == Material.BUNDLE || m.name().endsWith("_SHULKER_BOX");
+        // Paper exposes the uncoloured base shulker as SHULKER_BOX;
+        // coloured variants use names such as WHITE_SHULKER_BOX.
+        return m == Material.BUNDLE || m == Material.SHULKER_BOX
+                || m.name().endsWith("_SHULKER_BOX");
     }
 
     private List<ItemStack> containerContents(ItemStack container) {
