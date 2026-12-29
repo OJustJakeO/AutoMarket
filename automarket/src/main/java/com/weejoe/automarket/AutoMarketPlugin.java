@@ -560,7 +560,11 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
             // Vanilla enchanted equipment remains ordinary market stock. Enchantments
             // alone do not make an item a PhoenixCrates/custom reward; custom names,
             // lore and persistent data still require an exact configured reward match.
-            if (meta.hasDisplayName() || meta.hasLore()
+            // Admin-assigned rarity-only lore is trusted metadata. Colour codes are
+            // stripped before matching, so labels such as &1R&3A&5R&dE remain readable.
+            // Any additional descriptive/custom lore still blocks ordinary selling.
+            if (meta.hasDisplayName()
+                    || (meta.hasLore() && !RarityLore.isOnlyRarityLore(meta.getLore()))
                     || meta.getPersistentDataContainer().getKeys().size() > 0) return false;
         }
         return true;
