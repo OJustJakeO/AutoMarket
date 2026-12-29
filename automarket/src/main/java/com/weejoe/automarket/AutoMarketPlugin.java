@@ -495,6 +495,42 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
         if (!cratePriced) quantities.merge(item.getType(), item.getAmount(), Integer::sum);
     }
 
+    /**
+     * Recursively sells eligible leaf items inside shulkers and bundles.
+     * Containers themselves are never priced; they are rebuilt with any
+     * unsold contents and returned intact. A depth limit protects against
+     * malformed/plugin-created recursive container metadata.
+     *
+     * @return null when the item was sold, otherwise the item to return.
+     */
+    private ItemStack processSaleItem(ItemStack item, Map<Material, Integer> quantities,
+                                      Set<Material> soldMaterials, List<ItemStack> unmatchedCustom,
+                                      double[] customPayout, int depth) {
+        if (item == null || item.getType().isAir()) return null;
+        if (isSellContainer(item)) {
+            if (depth >= 8) return item.clone();
+            List<ItemStack> remaining = new ArrayList<>();
+            for (ItemStack content : containerContents(item)) {
+                ItemStack returned = processSaleItem(content, quantities, soldMaterials,
+                        unmatchedCustom, customPayout, depth + 1);
+                if (returned != null) remaining.add(returned);
+            }
+            return withContainerContents(item.clone(), remaining);
+        }
+
+        double cratePrice = cratePrice(item);
+        if (!sellable(item, cratePrice)) {
+            if (item.hasItemMeta() && (item.getItemMeta().hasDisplayName() || item.getItemMeta().hasEnchants()))
+                unmatchedCustom.add(item.clone());
+            return item.clone();
+        }
+
+        soldMaterials.add(item.getType());
+        addSaleItem(item, quantities, cratePrice > 0.0);
+        if (cratePrice > 0.0) customPayout[0] += cratePrice * item.getAmount();
+        return null;
+    }
+
     private double cratePrice(ItemStack item) {
         return phoenixMarket == null ? 0.0 : phoenixMarket.price(item);
     }
@@ -523,38 +559,32 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
         try {
             Map<Material, Integer> quantities = new EnumMap<>(Material.class);
             Set<Material> soldMaterials = EnumSet.noneOf(Material.class);
-            List<ItemStack> unsold = new ArrayList<>(); double payout = 0;
+            List<ItemStack> unsold = new ArrayList<>();
+            List<ItemStack> unmatchedCustom = new ArrayList<>();
+            double[] customPayout = {0.0};
             // Compute every price before applying any market change: preview and sale use one snapshot.
             for (int slot = 0; slot < MARKET_MIN_SLOTS; slot++) {
-                ItemStack item = inv.getItem(slot); if (item == null || item.getType().isAir()) continue;
-                if (isSellContainer(item)) {
-                    List<ItemStack> remaining = new ArrayList<>();
-                    for (ItemStack content : containerContents(item)) {
-                        double cratePrice = cratePrice(content);
-                        if (!sellable(content, cratePrice)) { remaining.add(content.clone()); continue; }
-                        soldMaterials.add(content.getType());
-                        addSaleItem(content, quantities, cratePrice > 0.0);
-                        if (cratePrice > 0.0) payout += cratePrice * content.getAmount();
-                    }
-                    unsold.add(withContainerContents(item.clone(), remaining));
-                    continue;
-                }
-                double cratePrice = cratePrice(item);
-                if (!sellable(item, cratePrice)) { unsold.add(item.clone()); continue; }
-                soldMaterials.add(item.getType());
-                addSaleItem(item, quantities, cratePrice > 0.0);
-                if (cratePrice > 0.0) payout += cratePrice * item.getAmount();
+                ItemStack item = inv.getItem(slot);
+                if (item == null || item.getType().isAir()) continue;
+                ItemStack returned = processSaleItem(item, quantities, soldMaterials,
+                        unmatchedCustom, customPayout, 0);
+                if (returned != null) unsold.add(returned);
             }
+            double payout = customPayout[0];
             // All ordinary items of the same material share one tier calculation,
             // regardless of how many stacks or containers the player used.
             for (Map.Entry<Material, Integer> entry : quantities.entrySet())
                 payout += bulkSaleValue(price(entry.getKey()), entry.getValue());
             if (!Double.isFinite(payout) || payout <= 0) {
                 p.sendMessage(ChatColor.YELLOW + "Nothing sellable in the chest menu.");
-                for (ItemStack item : unsold) {
-                    if (item.hasItemMeta() && (item.getItemMeta().hasDisplayName() || item.getItemMeta().hasEnchants()) && phoenixMarket != null) {
-                        String label = item.getItemMeta().hasDisplayName() ? item.getItemMeta().getDisplayName() : item.getType().name();
-                        discord.sendRateLimited("Crate/custom item not matched", "Item: " + ChatColor.stripColor(label) + "\nMaterial: " + item.getType().name() + "\nPreview: £0. Item returned; reward fingerprint did not match.", "crate-mismatch-" + item.getType().name(), 600000L);
+                if (phoenixMarket != null) {
+                    for (ItemStack item : unmatchedCustom) {
+                        String label = item.getItemMeta().hasDisplayName()
+                                ? item.getItemMeta().getDisplayName() : item.getType().name();
+                        discord.sendRateLimited("Crate/custom item not matched",
+                                "Item: " + ChatColor.stripColor(label) + "\nMaterial: " + item.getType().name()
+                                        + "\nPreview: £0. Item returned; reward fingerprint did not match.",
+                                "crate-mismatch-" + item.getType().name(), 600000L);
                     }
                 }
                 return;
