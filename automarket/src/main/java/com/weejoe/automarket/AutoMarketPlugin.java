@@ -53,6 +53,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
     private static final double MIN_MULTIPLIER = 0.10, MAX_MULTIPLIER = 2.50;
     private static final long RECOVERY_INTERVAL_TICKS = 20L * 60L * 5L;
     private static final double RECOVERY_STEP = 0.015;
+    private PriceCatalog priceCatalog;
     private Economy economy;
     private DiscordWebhook discord;
     private AutoMarketDiscordBot discordBot;
@@ -75,6 +76,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
 
     @Override public void onEnable() {
         saveDefaultConfig();
+        priceCatalog = PriceCatalog.load(this);
         getConfig().addDefault("discord.enabled", false);
         getConfig().addDefault("discord.webhook-url", "");
         getConfig().addDefault("discord.price-alert-percent", 5.0);
@@ -251,7 +253,7 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
         }
         if (args.length > 0 && (args[0].equalsIgnoreCase("reload") || args[0].equalsIgnoreCase("reloadconfig"))) {
             if (!sender.hasPermission("automarket.admin")) { sender.sendMessage(ChatColor.RED + "No permission."); return true; }
-            saveMarketNow(); reloadConfig(); marketFrozen = getConfig().getBoolean("market.frozen", false); loadMarket(); loadChest(); if (phoenixMarket != null) phoenixMarket.refresh(); if (marketChest != null) recreateHologram(); sender.sendMessage(ChatColor.GREEN + "AutoMarket config and market data reloaded."); return true;
+            saveMarketNow(); reloadConfig(); priceCatalog = PriceCatalog.load(this); marketFrozen = getConfig().getBoolean("market.frozen", false); loadMarket(); loadChest(); if (phoenixMarket != null) phoenixMarket.refresh(); if (marketChest != null) recreateHologram(); sender.sendMessage(ChatColor.GREEN + "AutoMarket config and market data reloaded."); return true;
         }
         if (!(sender instanceof Player p)) { sender.sendMessage("Players only."); return true; }
         openSellMenu(p); return true;
@@ -558,7 +560,11 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
             // Vanilla enchanted equipment remains ordinary market stock. Enchantments
             // alone do not make an item a PhoenixCrates/custom reward; custom names,
             // lore and persistent data still require an exact configured reward match.
-            if (meta.hasDisplayName() || meta.hasLore()
+            // Admin-assigned rarity-only lore is trusted metadata. Colour codes are
+            // stripped before matching, so labels such as &1R&3A&5R&dE remain readable.
+            // Any additional descriptive/custom lore still blocks ordinary selling.
+            if (meta.hasDisplayName()
+                    || (meta.hasLore() && !RarityLore.isOnlyRarityLore(meta.getLore()))
                     || meta.getPersistentDataContainer().getKeys().size() > 0) return false;
         }
         return true;
@@ -814,6 +820,9 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
                 || n.contains("END_PORTAL") || n.equals("STRUCTURE_BLOCK") || n.equals("STRUCTURE_VOID")
                 || n.equals("JIGSAW") || n.equals("KNOWLEDGE_BOOK")) return 0;
 
+        double catalogueSell = priceCatalog == null ? 0.0 : priceCatalog.sellPrice(m);
+        if (catalogueSell > 0.0) return catalogueSell;
+
         // Extremely scarce exploration and boss rewards.
         if (n.equals("DRAGON_EGG")) return 5000.0;
         if (n.equals("ELYTRA")) return 1200.0;
@@ -898,6 +907,13 @@ public final class AutoMarketPlugin extends JavaPlugin implements Listener, TabC
         return Double.isFinite(configured) && configured > 0 ? Math.max(minMultiplier(), configured) : Math.max(minMultiplier(), MAX_MULTIPLIER);
     }
     public double currentSellPrice(Material material) { return price(material); }
+
+    double currentBuyPrice(Material material) {
+        double configured = priceCatalog == null ? 0.0 : priceCatalog.buyPrice(material);
+        if (configured > 0.0) return configured;
+        double fallback = currentSellPrice(material) * 2.0;
+        return Double.isFinite(fallback) && fallback > 0.0 ? fallback : 0.0;
+    }
 
     /** Returns a player's balance whether they are online or have joined this server before. */
     public Double getPlayerBalance(String playerName) {
