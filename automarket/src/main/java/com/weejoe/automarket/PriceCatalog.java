@@ -10,7 +10,6 @@ import org.bukkit.plugin.java.JavaPlugin;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
-import java.util.EnumMap;
 import java.util.Locale;
 import java.util.Map;
 
@@ -23,7 +22,7 @@ final class PriceCatalog {
     static PriceCatalog load(JavaPlugin plugin) {
         PriceCatalog catalog = new PriceCatalog();
         try (InputStream stream = plugin.getResource("prices.json")) {
-            if (stream == null) { plugin.getLogger().warning("Bundled prices.json missing; using legacy prices."); return catalog; }
+            if (stream == null) { plugin.getLogger().warning("Bundled prices.json missing; ordinary items will be protected from sale."); return catalog; }
             JsonObject root = JsonParser.parseReader(new InputStreamReader(stream, StandardCharsets.UTF_8)).getAsJsonObject();
             int loaded = 0;
             for (Map.Entry<String, JsonElement> entry : root.entrySet()) {
@@ -70,7 +69,7 @@ final class PriceCatalog {
         if (total <= 0.0) return 0.0;
         if (item.hasItemMeta()) {
             for (Map.Entry<Enchantment, Integer> enchant : item.getEnchantments().entrySet()) {
-                String key = "enchanted_book_" + enchant.getKey().getKey().toLowerCase(Locale.ROOT)
+                String key = "enchanted_book_" + enchant.getKey().getKey().getKey().toLowerCase(Locale.ROOT)
                         + "_" + enchant.getValue();
                 double enchantPrice = sell.getOrDefault(key, 0.0);
                 if (enchantPrice <= 0.0) return 0.0;
