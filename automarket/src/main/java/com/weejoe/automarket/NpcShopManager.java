@@ -470,12 +470,14 @@ public final class NpcShopManager implements Listener {
     private double baseUnitPrice(Material material) {
         double sellPrice = plugin.currentSellPrice(material);
         if (sellPrice <= 0) return 0.0;
+        double catalogueBuy = plugin.currentBuyPrice(material);
         double baseMultiplier = plugin.getConfig().getDouble("npc-shop.base-price-multiplier", 2.0);
         if (!Double.isFinite(baseMultiplier) || baseMultiplier <= 0) baseMultiplier = 2.0;
         double fallbackBase = sellPrice * baseMultiplier;
         if (!Double.isFinite(fallbackBase) || fallbackBase <= 0) fallbackBase = sellPrice * 2.0;
-        double configuredBase = plugin.getConfig().getDouble("npc-shop.prices." + material.name(), fallbackBase);
-        return configuredBase > 0 && Double.isFinite(configuredBase) ? configuredBase : fallbackBase;
+        double defaultBase = catalogueBuy > 0 ? catalogueBuy : fallbackBase;
+        double configuredBase = plugin.getConfig().getDouble("npc-shop.prices." + material.name(), defaultBase);
+        return configuredBase > 0 && Double.isFinite(configuredBase) ? configuredBase : defaultBase;
     }
 
     private double cooledMultiplier(Profile profile, long now) {
